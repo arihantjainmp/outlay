@@ -21,8 +21,7 @@
     {
       "binding": "DB",
       "database_name": "outlay-db",
-      // Replace with the id printed by `wrangler d1 create outlay-db` before deploying.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "9c999c18-d3d3-4926-b1ff-383aa20d76d8",
       "migrations_dir": "migrations"
     }
   ],

@@ -94,6 +94,19 @@ pnpm wrangler d1 migrations apply DB --remote
 pnpm deploy
 ```
 
+### Continuous deployment
+
+`.github/workflows/ci.yml` runs typechecks, tests, and a Wrangler dry-run on every pull request and push to `main`. On pushes to `main` (or a manual `workflow_dispatch`), after tests pass, the `deploy` job applies pending D1 migrations and deploys the Worker to Cloudflare. If the Cloudflare secrets are missing, the deploy job is skipped rather than failing the workflow.
+
+Add these repository secrets under **Settings → Secrets and variables → Actions**:
+
+| Secret | Value |
+| --- | --- |
+| `CLOUDFLARE_API_TOKEN` | Cloudflare API token with **Account → Workers Scripts: Edit** and **Account → D1: Edit** permissions (the “Edit Cloudflare Workers” template plus D1 edit works) |
+| `CLOUDFLARE_ACCOUNT_ID` | Your Cloudflare account ID |
+
+The workflow uses the `production` GitHub environment and the D1 database ID committed in `wrangler.jsonc` for `outlay-db`. Never commit `CLOUDFLARE_API_TOKEN`; store it only as a GitHub secret.
+
 Authentication is per-user (email/password). `API_KEY` remains optional as a legacy single-owner credential mapped to a local owner account; users should create revocable API tokens on the **Agents** page for scripts, Shortcuts, Tasker, and MCP agents.
 
 ### Configuration
