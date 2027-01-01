@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import type { AppDependencies } from '../deps';
 import { ALL_SCOPES, DEFAULT_TOKEN_SCOPES } from '../domain/agent';
+import { DEFAULT_OAUTH_SCOPES, OAUTH_SCOPES } from '../domain/oauth';
 import type { AppContext } from '../http/types';
 
 export function createMetaRoutes(_deps: AppDependencies = {}): Hono<AppContext> {
@@ -28,6 +29,18 @@ export function createMetaRoutes(_deps: AppDependencies = {}): Hono<AppContext> 
           docsUrl: '/llms.txt',
           activityUrl: '/v1/agent/activity',
           connectionsUrl: '/v1/agent/connections',
+          oauth: {
+            authorizationServerMetadataUrl: '/.well-known/oauth-authorization-server',
+            protectedResourceMetadataUrl: '/.well-known/oauth-protected-resource/mcp',
+            authorizationEndpoint: '/oauth/authorize',
+            tokenEndpoint: '/oauth/token',
+            registrationEndpoint: '/oauth/register',
+            revocationEndpoint: '/oauth/revoke',
+            scopes: OAUTH_SCOPES,
+            defaultScopes: DEFAULT_OAUTH_SCOPES,
+            pkce: ['S256'],
+            dynamicClientRegistration: true,
+          },
         },
         user: {
           id: user.id,
@@ -50,6 +63,7 @@ export function createMetaRoutes(_deps: AppDependencies = {}): Hono<AppContext> 
           agentActivity: true,
           mcp: true,
           scopedTokens: true,
+          oauth: true,
         },
         ai: {
           decisionModel: env.AI_MODEL_DECISION?.trim() || '@cf/cloudflare/clef-2',

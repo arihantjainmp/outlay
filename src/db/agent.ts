@@ -87,6 +87,9 @@ interface AgentConnectionRow {
   mcp_calls: number;
   api_calls: number;
   last_tool: string | null;
+  oauth_client_id: string | null;
+  oauth_client_name: string | null;
+  expires_at: number | null;
 }
 
 export interface AgentConnection {
@@ -100,6 +103,9 @@ export interface AgentConnection {
   mcpCalls: number;
   apiCalls: number;
   lastTool: string | null;
+  oauthClientId: string | null;
+  oauthClientName: string | null;
+  expiresAt: number | null;
 }
 
 export async function listAgentConnections(
@@ -126,6 +132,7 @@ export async function listAgentConnections(
   const { results } = await db
     .prepare(
       `SELECT t.id, t.name, t.token_prefix, t.scopes, t.created_at, t.last_used_at,
+              t.oauth_client_id, t.expires_at, c.name AS oauth_client_name,
               COALESCE(MAX(a.created_at), NULL) AS last_activity_at,
               COALESCE(SUM(CASE WHEN a.interface = 'mcp' THEN 1 ELSE 0 END), 0) AS mcp_calls,
               COALESCE(SUM(CASE WHEN a.interface = 'api' THEN 1 ELSE 0 END), 0) AS api_calls,
@@ -133,6 +140,7 @@ export async function listAgentConnections(
                WHERE a2.token_id = t.id AND a2.action = 'mcp.tool_call' AND a2.tool_name IS NOT NULL
                ORDER BY a2.created_at DESC, a2.id DESC LIMIT 1) AS last_tool
        FROM api_tokens t
+       LEFT JOIN oauth_clients c ON c.id = t.oauth_client_id
        LEFT JOIN agent_audit_logs a ON a.token_id = t.id
        WHERE t.user_id = ?
        GROUP BY t.id
@@ -153,6 +161,9 @@ export async function listAgentConnections(
       mcpCalls: row.mcp_calls,
       apiCalls: row.api_calls,
       lastTool: row.last_tool,
+      oauthClientId: row.oauth_client_id,
+      oauthClientName: row.oauth_client_name,
+      expiresAt: row.expires_at,
     })),
     total: countRow?.total ?? 0,
     connectedTokens: countRow?.used ?? 0,

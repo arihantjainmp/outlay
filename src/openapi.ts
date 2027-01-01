@@ -964,9 +964,9 @@ export const openApiDocument = {
     '/mcp': {
       post: {
         tags: ['MCP'],
-        summary: 'Remote MCP server (Streamable HTTP, stateless JSON-RPC)',
-        description:
-          'MCP clients connect here with a scoped Bearer token (or session token locally). Tools, resources, and prompts are filtered by the token scopes. This endpoint is not a REST endpoint; see /llms.txt and the MCP protocol.',
+         summary: 'Remote MCP server (Streamable HTTP, stateless JSON-RPC)',
+         description:
+           'MCP clients connect here with an OAuth 2.1 access token or scoped Bearer token (session token works locally). Unauthenticated requests return 401 with WWW-Authenticate resource_metadata pointing at OAuth discovery. Tools, resources, and prompts are filtered by token scopes. See /llms.txt and the MCP protocol.',
         requestBody: {
           required: true,
           content: { 'application/json': { schema: { type: 'object', additionalProperties: true } } },
@@ -985,7 +985,24 @@ export const openApiDocument = {
         type: 'http',
         scheme: 'bearer',
         description:
-          'Session token or scoped API token (outlay_...). API token scopes: read, write, delete, admin; insufficient scope returns 403 insufficient_scope.',
+          'Session token, scoped API token (outlay_...), or OAuth 2.1 access token. API token scopes: read, write, delete, admin; OAuth scopes: read, write, delete. Insufficient scope returns 403 insufficient_scope.',
+      },
+      oauth2: {
+        type: 'oauth2',
+        description:
+          'OAuth 2.1 authorization code + PKCE S256 for MCP clients. Discovery: /.well-known/oauth-authorization-server; dynamic registration: POST /oauth/register.',
+        flows: {
+          authorizationCode: {
+            authorizationUrl: '/oauth/authorize',
+            tokenUrl: '/oauth/token',
+            refreshUrl: '/oauth/token',
+            scopes: {
+              read: 'Read data and MCP read tools',
+              write: 'Create/update data and MCP write tools',
+              delete: 'Delete data and destructive MCP tools',
+            },
+          },
+        },
       },
       sessionCookie: {
         type: 'apiKey',

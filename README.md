@@ -43,7 +43,7 @@ Each user's data is isolated by `user_id`. Transactions come from three sources:
 src/
   index.ts                 Worker entrypoint (fetch + scheduled recurring cron)
   app.ts                   Hono middleware, auth, routing, error envelope
-  routes/                  auth, categories, budgets, fx, recurring, reports, transactions, messages, overview
+  routes/                  auth, oauth, categories, budgets, fx, recurring, reports, transactions, messages, overview
   services/                processor, reports, recurring, message-detail
   pipeline/                modular SMS stages (decision.ts, classification.ts, extraction.ts) + prompts/system-one/stage-runner
   ai/                      AiProvider interface + Workers AI implementation
@@ -67,7 +67,7 @@ Open `http://127.0.0.1:8787/` after starting the Worker. Unauthenticated visits 
 - **Categories**: add, rename, delete custom categories; system `uncategorized` protected. Categories drive budgets, reports, and Clef classification.
 - **Reports**: month navigator (previous/next, calendar month/year picker with data-month indicators, This month), KPI cards with month-over-month comparison, spending vs budget trend (3/6/12 months), budget performance bars with unbudgeted spend, category and merchant breakdowns, daily spending calendar heatmap, budget alerts, unconverted foreign-currency notice.
 - **Recurring**: templates, Run due, Run now, Pause/Resume, Delete; daily cron also materializes due occurrences.
--- **Agents**: create/revoke scoped API tokens, connected-agent overview with usage/status, MCP endpoint and handshake/tool test, OAuth discovery readiness test, and Agent activity audit log.
+- **Agents**: create/revoke scoped API tokens, connected-agent overview with usage/status, MCP endpoint and handshake/tool test, OAuth 2.1 discovery/test, and Agent activity audit log.
 - **Settings**: profile/display name, base currency, manual FX rates, sign out.
 - **Help**: REST API quickstart with a copyable curl example, base/MCP URLs, endpoint overview, token guidance, and a signed iPhone Shortcut download.
 - **Command palette** (`⌘K` / `Ctrl K`): global search across pages, actions, transactions, messages, and categories with keyboard navigation, plus a topbar search trigger.
@@ -141,6 +141,31 @@ Outlay exposes two first-class agent surfaces over the same business logic:
 
 - **REST API** (`/v1/*`) — canonical API for deterministic clients and custom automations.
 - **Remote MCP server** (`/mcp`) — stateless Streamable HTTP JSON-RPC for MCP clients. Tools, resources, and prompts are filtered by the caller's token scopes. Legacy stateless clients and modern `2026-07-28` MCP clients are supported.
+
+#### OAuth 2.1 for MCP clients
+
+Outlay runs its own OAuth 2.1 authorization server on the Worker origin, so hosted MCP connectors can connect without a pre-created API token or a custom domain. No separate KV namespace is required: clients, grants, authorization codes, and refresh tokens are stored in D1.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /.well-known/oauth-protected-resource/mcp` | RFC 9728 protected resource metadata (`resource`, `authorization_servers`, scopes) |
+| `GET /.well-known/oauth-protected-resource` | Root protected resource metadata |
+| `GET /.well-known/oauth-authorization-server` | RFC 8414 authorization server metadata |
+| `POST /oauth/register` | RFC 7591 dynamic client registration |
+| `GET /oauth/authorize` | Authorization request; redirects to login if needed, then shows consent |
+| `POST /oauth/authorize` | Approve or deny the consent request |
+| `POST /oauth/token` | `authorization_code` exchange and rotating `refresh_token` grants (`application/x-www-form-urlencoded`) |
+| `POST /oauth/revoke` | RFC 7009 token revocation |
+
+Flow details:
+
+- Unauthenticated `/mcp` requests return `401` with `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource/mcp", scope="read write"`.
+- Authorization requests require **PKCE S256**, exact registered redirect matching (loopback redirects ignore the port per RFC 8252), and the `resource` parameter identifying `<origin>/mcp`.
+- OAuth scopes are `read`, `write`, and `delete` (default `read write`); `admin` remains available only on manually created API tokens. Access tokens use the same scoped auth, audit logging, and connected-agent views as API tokens.
+- Access tokens expire after 1 hour. Refresh tokens rotate on every use; reuse revokes the grant. Refresh tokens expire after 30 days.
+- To connect Claude or another MCP client, add `https://<your-worker>/mcp` as the remote MCP server URL and choose OAuth/DCR. The consent screen displays the client and redirect host; loopback redirects show an extra warning.
+- Revoke an OAuth connection with **Agents → Connected agents → Revoke** or `POST /oauth/revoke`.
+- The bundled `workers.dev` origin is sufficient. If you later attach a custom domain, the issuer URL changes and existing OAuth clients must reconnect.
 
 Create a scoped token in **Agents → Create token**, or via `POST /v1/auth/tokens`:
 
@@ -337,6 +362,8 @@ node scripts/build-shortcut.mjs https://your-worker.workers.dev --mode people-wh
 - `GET /v1/meta` — API discovery, capabilities, configured AI models, limits, caller summary, scopes, and MCP details.
 - `GET /llms.txt` — plain-text agent guide covering REST, MCP tools/resources/prompts, scopes, and safety rules.
 - `POST /mcp` — remote MCP server (Streamable HTTP, stateless JSON-RPC).
+- `GET /.well-known/oauth-protected-resource/mcp` / `GET /.well-known/oauth-authorization-server` — OAuth 2.1 discovery metadata.
+- `POST /oauth/register`, `/oauth/authorize`, `/oauth/token`, `/oauth/revoke` — OAuth 2.1 authorization server for MCP clients.
 - `GET /v1/agent/connections` — scoped tokens/agents with connection status, scope, MCP/API usage, last tool.
 - `GET /v1/agent/activity` — paginated API/MCP agent audit log.
 - `GET /v1/overview` — user-scoped dashboard aggregates + current-month summary/alerts.
@@ -350,7 +377,10 @@ node scripts/build-shortcut.mjs https://your-worker.workers.dev --mode people-wh
 | --- | --- |
 | `users` | Email, PBKDF2 password hash, display name, base currency |
 | `sessions` | Hashed session tokens, expiry, last seen |
-| `api_tokens` | User API tokens (hashed, prefix, scopes, last used) |
+| `api_tokens` | User API tokens (hashed, prefix, scopes, last used; OAuth access tokens use nullable OAuth columns) |
+| `oauth_clients` | Dynamic OAuth clients (redirect URIs, auth method, hashed secret) |
+| `oauth_authorization_requests` / `oauth_authorization_codes` | Short-lived PKCE consent requests and single-use authorization codes (hashed) |
+| `oauth_grants` / `oauth_refresh_tokens` | User/client grants and rotating refresh tokens (hashed) |
 | `agent_audit_logs` | API-token and MCP activity audit trail (token, action, tool, status, duration) |
 | `transaction_idempotency` | Per-user `Idempotency-Key` → transaction replay records |
 | `categories` | Per-user categories (`slug` unique per user, system flag, source) |
@@ -368,7 +398,7 @@ pnpm typecheck
 pnpm test
 ```
 
-Test files: `domain`, `otp-guard`, `pipeline`, `api`, `tracker` (auth/multi-user isolation, categories, manual CRUD/search, budgets/overrides/FX/reports/alerts, recurring, SMS category classification), `overview`, `agent` (scoped tokens, MCP tools/resources/prompts, audit), `worker`.
+Test files: `domain`, `otp-guard`, `pipeline`, `api`, `tracker` (auth/multi-user isolation, categories, manual CRUD/search, budgets/overrides/FX/reports/alerts, recurring, SMS category classification), `overview`, `agent` (scoped tokens, MCP tools/resources/prompts, audit), `oauth` (discovery, DCR, PKCE consent, token rotation/reuse, revocation, scopes), `worker`.
 
 ## Contributing
 

@@ -14,10 +14,12 @@ import { createMcpRoutes } from './routes/mcp';
 import { createMessageRoutes } from './routes/messages';
 import { createMetaRoutes } from './routes/meta';
 import { createOverviewRoutes } from './routes/overview';
+import { createOAuthMetadataRoutes, createOAuthRoutes } from './routes/oauth';
 import { createRecurringRoutes } from './routes/recurring';
 import { createReportRoutes } from './routes/reports';
 import { createSearchRoutes } from './routes/search';
 import { createTransactionRoutes } from './routes/transactions';
+import { DEFAULT_OAUTH_SCOPES, scopeString } from './domain/oauth';
 import { openApiDocument } from './openapi';
 import { recordAgentAudit } from './services/agent-audit';
 
@@ -117,9 +119,8 @@ export function createApp(deps: AppDependencies = {}): Hono<AppContext> {
 
   app.get('/openapi.json', (c) => c.json(openApiDocument));
 
-  app.get('/.well-known/*', (c) =>
-    c.json(errorBody('not_found', 'OAuth discovery is not configured on this deployment'), 404),
-  );
+  app.route('/.well-known', createOAuthMetadataRoutes(deps));
+  app.route('/oauth', createOAuthRoutes(deps));
 
   app.route('/v1/auth', createAuthRoutes(deps));
   app.route('/v1/categories', createCategoryRoutes(deps));
@@ -144,7 +145,15 @@ export function createApp(deps: AppDependencies = {}): Hono<AppContext> {
 
   app.onError((err, c) => {
     if (err instanceof ApiError) {
-      return c.json(errorBody(err.code, err.message, err.details), err.status as ContentfulStatusCode);
+      const response = c.json(errorBody(err.code, err.message, err.details), err.status as ContentfulStatusCode);
+      if (err.status === 401 && new URL(c.req.url).pathname === '/mcp') {
+        const origin = new URL(c.req.url).origin;
+        response.headers.set(
+          'WWW-Authenticate',
+          `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp", scope="${scopeString(DEFAULT_OAUTH_SCOPES)}"`,
+        );
+      }
+      return response;
     }
     if (err instanceof HTTPException) {
       return c.json(errorBody('http_error', err.message || 'HTTP error'), err.status as ContentfulStatusCode);

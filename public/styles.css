@@ -3182,6 +3182,73 @@ button.monthly-card:hover {
   letter-spacing: -0.035em;
 }
 
+.oauth-card {
+  width: min(520px, 100%);
+}
+
+.oauth-client-summary,
+.oauth-scope-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 18px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.oauth-client-summary > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.oauth-client-summary .field-label,
+.oauth-scope-box .field-label {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.oauth-redirect {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
+.oauth-scopes {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.oauth-scope-name code {
+  display: inline-block;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+.oauth-form {
+  margin-top: 18px;
+}
+
+.oauth-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
 .auth-lead {
   margin-top: 6px;
   font-size: 13px;

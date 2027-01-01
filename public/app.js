@@ -3500,7 +3500,7 @@ function renderAgentConnections() {
           'td',
           {},
           h('div', { class: 'cell-main' }, agent.name),
-          h('div', { class: 'cell-sub mono' }, `${agent.tokenPrefix}…`),
+          h('div', { class: 'cell-sub mono' }, agent.oauthClientName ? `OAuth · ${agent.oauthClientName}` : `${agent.tokenPrefix}…`),
         ),
         h('td', {}, pill(agent.status === 'connected' ? 'connected' : agent.status === 'idle' ? 'idle' : 'ready', statusTone(agent.status))),
         h(
@@ -3688,8 +3688,13 @@ async function testOAuthDiscovery() {
         try {
           parsed = JSON.parse(text);
           valid = path.includes('protected-resource')
-            ? typeof parsed?.resource === 'string'
-            : typeof parsed?.issuer === 'string';
+            ? typeof parsed?.resource === 'string' && Array.isArray(parsed?.authorization_servers) && parsed.authorization_servers.length > 0
+            : typeof parsed?.issuer === 'string' &&
+              typeof parsed?.authorization_endpoint === 'string' &&
+              typeof parsed?.token_endpoint === 'string' &&
+              typeof parsed?.registration_endpoint === 'string' &&
+              Array.isArray(parsed?.code_challenge_methods_supported) &&
+              parsed.code_challenge_methods_supported.includes('S256');
         } catch {
           parsed = null;
         }
@@ -3714,7 +3719,8 @@ async function testOAuthDiscovery() {
       }),
     });
     const unauthText = await unauth.text();
-    const discoveryOk = results.every((item) => item.valid);
+    const challengeOk = unauth.status === 401 && Boolean(unauth.headers.get('www-authenticate')?.includes('resource_metadata'));
+    const discoveryOk = results.every((item) => item.valid) && challengeOk;
     statusPill.textContent = discoveryOk ? 'Configured' : 'Not configured';
     statusPill.className = `pill ${discoveryOk ? 'pill-success' : 'pill-neutral'}`;
     output.textContent = JSON.stringify(
@@ -3724,6 +3730,7 @@ async function testOAuthDiscovery() {
           status: unauth.status,
           wwwAuthenticate: unauth.headers.get('www-authenticate'),
           body: unauthText.slice(0, 240),
+          challengeOk,
         },
         oauthConfigured: discoveryOk,
       },

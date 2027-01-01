@@ -33,6 +33,43 @@ export interface AuthenticatedPrincipal {
   auth: AuthPrincipal;
 }
 
+function cookieSessionToken(c: Context<AppContext>): string | null {
+  const header = c.req.header('cookie');
+  if (!header) return null;
+  for (const part of header.split(';')) {
+    const [name, ...rest] = part.trim().split('=');
+    if (name !== 'outlay_session') continue;
+    const value = rest.join('=').trim();
+    if (!value) return null;
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function bearerSessionToken(c: Context<AppContext>): string | null {
+  const authorization = c.req.header('authorization');
+  if (authorization && authorization.slice(0, 7).toLowerCase() === 'bearer ') {
+    const token = authorization.slice(7).trim();
+    if (token) return token;
+  }
+  return null;
+}
+
+/** Returns the logged-in session user only (not API tokens or legacy keys). */
+export async function getOptionalSessionUser(
+  c: Context<AppContext>,
+  now: number,
+): Promise<UserRecord | null> {
+  const token = cookieSessionToken(c) ?? bearerSessionToken(c);
+  if (!token) return null;
+  const tokenHash = await hashToken(token);
+  return findSessionUser(c.env.DB, tokenHash, now);
+}
+
 function bearerToken(c: Context<AppContext>): string | null {
   const authorization = c.req.header('authorization');
   if (authorization && authorization.slice(0, 7).toLowerCase() === 'bearer ') {

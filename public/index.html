@@ -618,14 +618,14 @@
           <section class="panel" aria-labelledby="agents-oauth-title">
             <div class="panel-head">
               <h3 id="agents-oauth-title">OAuth 2.1</h3>
-              <span id="agents-oauth-status" class="pill pill-neutral">Not configured</span>
+              <span id="agents-oauth-status" class="pill pill-success">Configured</span>
             </div>
             <div class="agent-card">
-              <p class="muted small">Bearer tokens are active today. OAuth is not configured yet; hosted connectors will need it once a public issuer URL and OAuth KV namespace are set.</p>
+              <p class="muted small">Hosted MCP connectors can connect to <code>/mcp</code> with OAuth 2.1: dynamic client registration, PKCE S256, scoped access tokens, rotating refresh tokens, and revocation. The API token flow above remains available.</p>
               <div class="agent-actions">
                 <button id="agents-test-oauth-btn" class="btn btn-sm" type="button">Test OAuth discovery</button>
               </div>
-              <pre id="agents-oauth-output" class="agent-test-output">Discovery test checks /.well-known/oauth-protected-resource/mcp and /.well-known/oauth-authorization-server.</pre>
+              <pre id="agents-oauth-output" class="agent-test-output">Discovery test checks /.well-known/oauth-protected-resource/mcp, /.well-known/oauth-authorization-server, and the MCP 401 challenge.</pre>
             </div>
           </section>
         </div>

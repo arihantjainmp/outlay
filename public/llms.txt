@@ -11,7 +11,18 @@ Outlay exposes two first-class agent surfaces backed by the same business logic:
 
 ### Authentication
 
-Use `Authorization: Bearer <api-token>`. Create tokens in Agents → Create token, or via `POST /v1/auth/tokens`.
+Use `Authorization: Bearer <api-token>` or connect an MCP client over OAuth 2.1. Create API tokens in Agents → Create token, or via `POST /v1/auth/tokens`.
+
+OAuth 2.1 for MCP clients:
+
+- Protected resource metadata: `GET /.well-known/oauth-protected-resource/mcp` (and root `/.well-known/oauth-protected-resource`).
+- Authorization server metadata: `GET /.well-known/oauth-authorization-server`.
+- Dynamic client registration: `POST /oauth/register` (JSON; public or confidential clients).
+- Authorization: `GET /oauth/authorize` with PKCE S256, `resource=<origin>/mcp`, and a registered redirect URI; approve/deny consent at `POST /oauth/authorize`.
+- Token exchange/refresh: `POST /oauth/token` (`application/x-www-form-urlencoded`; rotating refresh tokens; access tokens expire in 1 hour).
+- Revocation: `POST /oauth/revoke`.
+- OAuth scopes: `read`, `write`, `delete` (default `read write`); `admin` is manual-token only.
+- Unauthenticated `POST /mcp` returns `401` with `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource/mcp", scope="read write"`.
 
 Token scopes:
 
@@ -26,6 +37,7 @@ Default token scopes are `read` and `write`. MCP `tools/list` only returns tools
 
 - URL: `/mcp`
 - Transport: Streamable HTTP, stateless (`createMcpHandler`). Legacy stateless clients and modern 2026-07-28 clients are supported.
+- Auth: OAuth 2.1 access tokens or manually created scoped API tokens. Hosted MCP clients discover the OAuth server from the `401` `WWW-Authenticate` challenge.
 - Header: `Accept: application/json, text/event-stream`
 - The server builds a fresh MCP server per request; identity comes from the Bearer token. No protocol session is required.
 - Activity is audited in `agent_audit_logs`; view it in the Agents page's Agent activity panel or `GET /v1/agent/activity`.
@@ -92,6 +104,7 @@ All tool responses are JSON text. Errors use `isError: true` with the REST error
 - Discovery: `/v1/meta`
 - Health: `/healthz`
 - Auth: `/v1/auth/register`, `/v1/auth/login`, `/v1/auth/me`, `/v1/auth/tokens`
+- OAuth 2.1 discovery: `/.well-known/oauth-protected-resource/mcp`, `/.well-known/oauth-authorization-server`; endpoints `/oauth/register`, `/oauth/authorize`, `/oauth/token`, `/oauth/revoke`
 - SMS ingestion: `POST /v1/messages` (optional `?sync=true`), `GET /v1/messages`, `POST /v1/messages/{id}/reprocess`; accepts optional `location` as a label string or `{ latitude, longitude, altitude?, name?, street?, city?, state?, postalCode?, country?, label? }` (latitude/longitude accept numbers or numeric strings)
 - Transactions: `/v1/transactions` with filters/pagination and `Idempotency-Key`
 - Categories: `/v1/categories`

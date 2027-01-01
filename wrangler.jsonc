@@ -12,7 +12,7 @@
   "assets": {
     "directory": "./public",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/v1/*", "/healthz", "/openapi.json", "/mcp", "/.well-known/*"]
+    "run_worker_first": ["/v1/*", "/healthz", "/openapi.json", "/mcp", "/oauth/*", "/.well-known/*"]
   },
   "ai": {
     "binding": "AI"

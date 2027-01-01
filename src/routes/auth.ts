@@ -257,7 +257,7 @@ export function createAuthRoutes(deps: AppDependencies = {}): Hono<AppContext> {
 
   /** DELETE /v1/auth/tokens/:id — revoke an API token. */
   routes.delete('/tokens/:id', async (c) => {
-    const deleted = await deleteApiToken(c.env.DB, c.get('userId'), c.req.param('id'));
+    const deleted = await deleteApiToken(c.env.DB, c.get('userId'), c.req.param('id'), clock());
     if (!deleted) throw new ApiError(404, 'token_not_found', 'API token was not found');
     return c.json({ data: { id: c.req.param('id'), deleted: true } });
   });

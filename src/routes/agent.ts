@@ -70,6 +70,9 @@ export function createAgentRoutes(deps: AppDependencies = {}): Hono<AppContext> 
         mcpCalls: item.mcpCalls,
         apiCalls: item.apiCalls,
         lastTool: item.lastTool,
+        oauthClientId: item.oauthClientId,
+        oauthClientName: item.oauthClientName,
+        expiresAt: item.expiresAt === null ? null : new Date(item.expiresAt).toISOString(),
       })),
       pagination: {
         page,

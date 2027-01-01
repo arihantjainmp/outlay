@@ -279,9 +279,9 @@ export async function findApiTokenAuth(
       `SELECT u.*, t.id AS token_id, t.name AS token_name, t.scopes AS token_scopes
        FROM api_tokens t
        JOIN users u ON u.id = t.user_id
-       WHERE t.token_hash = ?`,
+       WHERE t.token_hash = ? AND (t.expires_at IS NULL OR t.expires_at > ?)`,
     )
-    .bind(tokenHash)
+    .bind(tokenHash, now)
     .first<UserRow & { token_id: string; token_name: string; token_scopes: string }>();
   if (!row) return null;
   await db
@@ -304,11 +304,31 @@ export async function listApiTokens(db: D1Database, userId: string): Promise<Api
   return (results ?? []).map(mapApiTokenRow);
 }
 
-export async function deleteApiToken(db: D1Database, userId: string, id: string): Promise<boolean> {
-  const result = await db
-    .prepare('DELETE FROM api_tokens WHERE id = ? AND user_id = ?')
+export async function deleteApiToken(
+  db: D1Database,
+  userId: string,
+  id: string,
+  now: number,
+): Promise<boolean> {
+  const row = await db
+    .prepare('SELECT oauth_client_id FROM api_tokens WHERE id = ? AND user_id = ?')
     .bind(id, userId)
-    .run();
-  return result.meta.changes > 0;
+    .first<{ oauth_client_id: string | null }>();
+  if (!row) return false;
+  const statements = [db.prepare('DELETE FROM api_tokens WHERE id = ? AND user_id = ?').bind(id, userId)];
+  if (row.oauth_client_id) {
+    statements.push(
+      db
+        .prepare('UPDATE oauth_grants SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ? AND user_id = ?')
+        .bind(now, id, userId),
+    );
+    statements.push(
+      db
+        .prepare('UPDATE oauth_refresh_tokens SET revoked_at = COALESCE(revoked_at, ?) WHERE grant_id = ?')
+        .bind(now, id),
+    );
+  }
+  const results = await db.batch(statements);
+  return (results[0]?.meta.changes ?? 0) > 0;
 }
 

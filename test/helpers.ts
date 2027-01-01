@@ -13,6 +13,10 @@ export const TEST_SESSION_TOKEN = 'test-session-token';
 export async function resetDatabase(db: D1Database): Promise<void> {
   await db.batch([
     db.prepare('DELETE FROM agent_audit_logs'),
+    db.prepare('DELETE FROM oauth_refresh_tokens'),
+    db.prepare('DELETE FROM oauth_grants'),
+    db.prepare('DELETE FROM oauth_authorization_codes'),
+    db.prepare('DELETE FROM oauth_authorization_requests'),
     db.prepare('DELETE FROM recurring_occurrences'),
     db.prepare('DELETE FROM recurring_transactions'),
     db.prepare('DELETE FROM fx_rates'),
@@ -24,6 +28,7 @@ export async function resetDatabase(db: D1Database): Promise<void> {
     db.prepare('DELETE FROM messages'),
     db.prepare('DELETE FROM categories'),
     db.prepare('DELETE FROM api_tokens'),
+    db.prepare('DELETE FROM oauth_clients'),
     db.prepare('DELETE FROM sessions'),
     db.prepare('DELETE FROM users'),
   ]);
