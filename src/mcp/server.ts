@@ -329,6 +329,15 @@ const TOOL_SPECS: ToolSpec[] = [
     build: (args) => ({ method: 'DELETE', path: `/v1/transactions/${encodeURIComponent(args.id)}` }),
   }),
   defineTool({
+    name: 'delete_message',
+    title: 'Delete SMS message',
+    description: 'Permanently delete an SMS message, its pipeline runs, and any linked SMS transaction. Requires the delete scope.',
+    scope: 'delete',
+    annotations: destructive,
+    inputSchema: z.object({ id: idSchema }),
+    build: (args) => ({ method: 'DELETE', path: `/v1/messages/${encodeURIComponent(args.id)}` }),
+  }),
+  defineTool({
     name: 'create_category',
     title: 'Create category',
     description: 'Create a custom spending category.',

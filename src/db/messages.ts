@@ -100,6 +100,30 @@ export async function insertMessage(db: D1Database, message: NewMessage): Promis
     .run();
 }
 
+export interface DeletedMessage {
+  id: string;
+  /** SMS-derived transaction removed by the message cascade, if any. */
+  deletedTransactionId: string | null;
+}
+
+/**
+ * Deletes a message owned by the user. Pipeline runs and any linked SMS
+ * transaction are removed by the schema's ON DELETE CASCADE constraints.
+ */
+export async function deleteMessage(
+  db: D1Database,
+  id: string,
+  userId: string,
+): Promise<DeletedMessage | null> {
+  const [transactionResult, deleteResult] = await db.batch([
+    db.prepare('SELECT id FROM transactions WHERE message_id = ? AND user_id = ?').bind(id, userId),
+    db.prepare('DELETE FROM messages WHERE id = ? AND user_id = ?').bind(id, userId),
+  ]);
+  if (deleteResult.meta.changes === 0) return null;
+  const transaction = transactionResult.results?.[0] as { id?: string } | undefined;
+  return { id, deletedTransactionId: transaction?.id ?? null };
+}
+
 export async function findMessageById(
   db: D1Database,
   id: string,

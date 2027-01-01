@@ -231,6 +231,83 @@ describe('Phase 1 API', () => {
     expect(all.json.data).toHaveLength(2);
   });
 
+  it('deletes messages, their runs, and any linked SMS transaction', async () => {
+    const ai = createFakeAi(defaultStages());
+    const app = createApp({ ai, now: makeClock(), sleep: noSleep });
+    const env = makeEnv();
+
+    const created = await api<Envelope<MessageDetailDto>>(app, env, 'POST', '/v1/messages?sync=true', {
+      body: TRANSACTION_SMS,
+    });
+    expect(created.res.status).toBe(201);
+    const message = created.json.data;
+    const transactionId = expectTransaction(message.transaction).id;
+
+    const runsBefore = await api<Envelope<RunDto[]>>(
+      app,
+      env,
+      'GET',
+      `/v1/messages/${message.id}/runs`,
+    );
+    expect(runsBefore.json.data.length).toBeGreaterThan(0);
+
+    const otherUser = await api<{ data: { token: string } }>(app, env, 'POST', '/v1/auth/register', {
+      auth: false,
+      body: { email: 'other-message-owner@example.com', password: 'correct-horse-battery' },
+    });
+    expect(otherUser.res.status).toBe(201);
+    const foreignDelete = await api<Envelope<{ id: string; deleted: boolean }>>(
+      app,
+      env,
+      'DELETE',
+      `/v1/messages/${message.id}`,
+      { auth: false, headers: { authorization: `Bearer ${otherUser.json.data.token}` } },
+    );
+    expect(foreignDelete.res.status).toBe(404);
+
+    const deleted = await api<
+      Envelope<{ id: string; deleted: boolean; deletedTransactionId: string | null }>
+    >(app, env, 'DELETE', `/v1/messages/${message.id}`);
+    expect(deleted.res.status).toBe(200);
+    expect(deleted.json.data).toEqual({
+      id: message.id,
+      deleted: true,
+      deletedTransactionId: transactionId,
+    });
+
+    const goneMessage = await api(app, env, 'GET', `/v1/messages/${message.id}`);
+    expect(goneMessage.res.status).toBe(404);
+    const goneRuns = await api(app, env, 'GET', `/v1/messages/${message.id}/runs`);
+    expect(goneRuns.res.status).toBe(404);
+    const goneTransaction = await api(app, env, 'GET', `/v1/transactions/${transactionId}`);
+    expect(goneTransaction.res.status).toBe(404);
+    const messagesAfter = await api<ListEnvelope<MessageDto>>(app, env, 'GET', '/v1/messages');
+    expect(messagesAfter.json.pagination.total).toBe(0);
+    const transactionsAfter = await api<ListEnvelope<TransactionDto>>(app, env, 'GET', '/v1/transactions');
+    expect(transactionsAfter.json.pagination.total).toBe(0);
+    const secondDelete = await api(app, env, 'DELETE', `/v1/messages/${message.id}`);
+    expect(secondDelete.res.status).toBe(404);
+
+    const otp = await api<Envelope<MessageDetailDto>>(app, env, 'POST', '/v1/messages?sync=true', {
+      body: {
+        sender: 'BANK',
+        body: 'Your OTP is 123456. Do not share it with anyone.',
+        timestamp: '2026-12-30T18:25:00Z',
+      },
+    });
+    expect(otp.res.status).toBe(201);
+    expect(otp.json.data.transaction).toBeNull();
+    const otpDeleted = await api<
+      Envelope<{ id: string; deleted: boolean; deletedTransactionId: string | null }>
+    >(app, env, 'DELETE', `/v1/messages/${otp.json.data.id}`);
+    expect(otpDeleted.res.status).toBe(200);
+    expect(otpDeleted.json.data).toEqual({
+      id: otp.json.data.id,
+      deleted: true,
+      deletedTransactionId: null,
+    });
+  });
+
   it('queues processing asynchronously and reports pending state until completion', async () => {
     const ai = createFakeAi(defaultStages());
     const app = createApp({ ai, now: makeClock(), sleep: noSleep });

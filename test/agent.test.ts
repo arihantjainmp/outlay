@@ -286,7 +286,9 @@ describe('agent access, scopes, and MCP', () => {
 
     const deleteToken = await createToken(app, env, 'MCP deleter', ['read', 'write', 'delete']);
     const deleteTools = await mcpCall(app, env, deleteToken.token, { method: 'tools/list', params: {} });
-    expect((deleteTools.body.result?.tools ?? []).map((tool) => tool.name)).toContain('delete_transaction');
+    expect((deleteTools.body.result?.tools ?? []).map((tool) => tool.name)).toEqual(
+      expect.arrayContaining(['delete_transaction', 'delete_message']),
+    );
 
     const deleted = await mcpCall(app, env, deleteToken.token, {
       method: 'tools/call',

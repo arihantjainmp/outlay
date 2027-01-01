@@ -1037,14 +1037,27 @@ function renderMessageDetail(detail, runs) {
         detail.outcome ? pillFor(detail.outcome, OUTCOME_TONES) : null,
       ),
       h(
-        'button',
-        {
-          class: 'btn btn-sm',
-          type: 'button',
-          disabled: active ? true : null,
-          on: { click: () => reprocessMessage(detail.id) },
-        },
-        active ? 'Processing…' : 'Reprocess',
+        'div',
+        { class: 'pill-row' },
+        h(
+          'button',
+          {
+            class: 'btn btn-sm',
+            type: 'button',
+            disabled: active ? true : null,
+            on: { click: () => reprocessMessage(detail.id) },
+          },
+          active ? 'Processing…' : 'Reprocess',
+        ),
+        h(
+          'button',
+          {
+            class: 'btn btn-sm btn-danger',
+            type: 'button',
+            on: { click: () => deleteMessage(detail.id, Boolean(detail.transaction)) },
+          },
+          'Delete',
+        ),
       ),
     ),
   );
@@ -1152,6 +1165,29 @@ async function refreshMessageDetail(id) {
   } catch (err) {
     if (seq !== polling.detailSeq || polling.activeMessageId !== id) return;
     $('message-detail').replaceChildren(errorBlock(err, () => refreshMessageDetail(id)));
+  }
+}
+
+async function deleteMessage(id, hasLinkedTransaction = false) {
+  const prompt = hasLinkedTransaction
+    ? 'Delete this message and its linked transaction? This cannot be undone.'
+    : 'Delete this message? This cannot be undone.';
+  if (!window.confirm(prompt)) return;
+  try {
+    const result = await api(`/v1/messages/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    toast(result.data.deletedTransactionId ? 'Message and linked transaction deleted' : 'Message deleted');
+    if ($('message-dialog').open) $('message-dialog').close();
+    if ($('transaction-dialog').open) $('transaction-dialog').close();
+    if (state.tab === 'messages') {
+      const lastItemOnPage = state.messages.items.length === 1 && state.messages.page > 1;
+      await loadMessages(lastItemOnPage ? { page: state.messages.page - 1 } : {});
+    } else if (state.tab === 'transactions') await loadTransactions();
+    else if (state.tab === 'overview') await loadOverview();
+    else if (state.tab === 'budgets') await loadBudgets();
+    else if (state.tab === 'reports') await loadReports();
+    else await loadMessages();
+  } catch (err) {
+    toast(formatApiError(err), 'error');
   }
 }
 

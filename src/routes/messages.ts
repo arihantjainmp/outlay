@@ -2,6 +2,7 @@ import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import {
   claimMessageForReprocess,
+  deleteMessage,
   findDuplicateMessage,
   findMessageById,
   insertMessage,
@@ -232,6 +233,23 @@ export function createMessageRoutes(deps: AppDependencies): Hono<AppContext> {
     const detail = await getMessageDetail(c.env.DB, id, c.get('userId'));
     if (!detail) throw new ApiError(404, 'message_not_found', `Message ${id} was not found`);
     return c.json({ data: detail });
+  });
+
+  /**
+   * DELETE /v1/messages/:id
+   * Deletes the raw SMS, its pipeline runs, and any SMS-derived transaction.
+   */
+  routes.delete('/:id', async (c) => {
+    const id = c.req.param('id');
+    const deleted = await deleteMessage(c.env.DB, id, c.get('userId'));
+    if (!deleted) throw new ApiError(404, 'message_not_found', `Message ${id} was not found`);
+    return c.json({
+      data: {
+        id: deleted.id,
+        deleted: true,
+        deletedTransactionId: deleted.deletedTransactionId,
+      },
+    });
   });
 
   /** GET /v1/messages/:id/runs — processing attempts, newest first. */

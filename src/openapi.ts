@@ -872,6 +872,27 @@ export const openApiDocument = {
         parameters: [idParam()],
         responses: { '200': ok(dataEnvelope(ref('MessageDetail'))), '404': errorResponses['404'] },
       },
+      delete: {
+        tags: ['SMS'],
+        summary: 'Delete a message and its pipeline data',
+        description:
+          'Permanently deletes the raw SMS, its pipeline runs, and any linked SMS-derived transaction. Requires the delete scope for API tokens.',
+        parameters: [idParam()],
+        responses: {
+          '200': ok(
+            dataEnvelope({
+              type: 'object',
+              required: ['id', 'deleted'],
+              properties: {
+                id: string(),
+                deleted: { type: 'boolean' },
+                deletedTransactionId: nullableString(),
+              },
+            }),
+          ),
+          '404': errorResponses['404'],
+        },
+      },
     },
     '/v1/messages/{id}/runs': {
       get: {

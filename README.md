@@ -306,6 +306,7 @@ Occurrences are deduplicated by `(recurring_id, scheduled_for)`; the Worker's da
 | `POST /v1/messages` | Submit SMS `{ sender, body, timestamp, location?, metadata?, idempotencyKey? }`; `location` can be a label string or `{ latitude, longitude, altitude?, name?, street?, city?, state?, postalCode?, country?, label? }`; async `202` or `?sync=true` `201`; duplicates return `200` |
 | `GET /v1/messages` | Filter by `status`, `outcome`, `sender` (substring), `q` (sender/body/location), `from`, `to` (received date/datetime); cursor pagination (`cursor`) or page-number pagination (`page` + `limit`, mutually exclusive). Pagination includes `nextCursor`, `total`, `limit`, and for page mode `page`, `totalPages`, `hasNext`, `hasPrevious` |
 | `GET /v1/messages/:id` | Raw SMS + current transaction + latest run |
+| `DELETE /v1/messages/:id` | Delete message, its pipeline runs, and any linked SMS-derived transaction (`deletedTransactionId`); 404 if not found |
 | `GET /v1/messages/:id/runs` | All processing attempts and stage traces |
 | `POST /v1/messages/:id/reprocess` | Re-run pipeline (`?sync=true` optional); 409 if actively processing |
 
