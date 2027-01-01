@@ -2,13 +2,19 @@
   "name": "outlay",
   "version": "0.1.0",
   "private": true,
-  "description": "API-first, Cloudflare-native expense tracking foundation with an AI-assisted SMS transaction pipeline",
+  "license": "MIT",
+  "description": "API-first, Cloudflare-native expense tracker with AI-assisted SMS ingestion and remote MCP for agents",
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "packageManager": "pnpm@10.30.2",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "check": "pnpm typecheck && pnpm test",
     "test:watch": "vitest",
     "types": "wrangler types",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",

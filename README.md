@@ -1,6 +1,6 @@
 # Outlay
 
-API-first personal finance tracker on Cloudflare Workers: multi-user accounts, built-in categories, monthly budgets, manual/recurring transactions, manual FX conversion, monthly reports, and an AI-assisted SMS transaction pipeline.
+Outlay is an open-source, API-first personal expense tracker on Cloudflare Workers: multi-user accounts, built-in categories, monthly budgets, manual/recurring transactions, manual FX conversion, monthly reports, an AI-assisted SMS transaction pipeline, and a remote MCP server for AI agents.
 
 - **Runtime**: Cloudflare Workers (TypeScript, [Hono](https://hono.dev))
 - **Storage**: Cloudflare D1 (SQLite) with versioned migrations
@@ -39,7 +39,7 @@ src/
   db/                      D1 repositories (users, categories, budgets, fx, recurring, transactions, messages, runs)
   http/                    errors, validation, auth helpers, pagination, serializers
 migrations/0001_initial.sql
-public/                    Static dashboard (index.html, login.html, signup.html, app.js, auth.js, styles.css, _headers)
+public/                    Static dashboard (index.html, login.html, signup.html, app.js, auth.js, styles.css, _headers, llms.txt, fonts/)
 test/                      Domain, OTP, pipeline, API, tracker, overview, worker tests
 ```
 
@@ -303,3 +303,15 @@ pnpm test
 ```
 
 Test files: `domain`, `otp-guard`, `pipeline`, `api`, `tracker` (auth/multi-user isolation, categories, manual CRUD/search, budgets/overrides/FX/reports/alerts, recurring, SMS category classification), `overview`, `agent` (scoped tokens, MCP tools/resources/prompts, audit), `worker`.
+
+## Contributing
+
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, API-first conventions, migration rules, and the checks required before opening a pull request.
+
+## Security
+
+Please report vulnerabilities privately following [SECURITY.md](SECURITY.md). Never commit `.dev.vars`, API tokens, credentials, real SMS content, or personal financial data. See [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for community expectations.
+
+## License
+
+Outlay is released under the [MIT License](LICENSE).

@@ -1,0 +1,35 @@
+name: Bug report
+description: Report incorrect behavior in Outlay
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not include API tokens, secrets, real SMS content, or personal financial data.
+        Security vulnerabilities should be reported privately per SECURITY.md.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Browser/OS, local vs deployed, relevant config (never secrets).
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs or errors
+      description: Redact tokens, cookies, SMS bodies, and personal data.
