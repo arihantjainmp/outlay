@@ -107,6 +107,15 @@
             </svg>
           </button>
           <div class="nav-group-items" id="nav-group-account">
+            <a class="nav-item" href="#/agents" data-tab="agents">
+              <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="4" width="10" height="8" rx="2"></rect>
+                <path d="M6 1.8v2.2M10 1.8v2.2M6 12v2.2M10 12v2.2"></path>
+                <circle cx="6.2" cy="8" r=".7" fill="currentColor" stroke="none"></circle>
+                <circle cx="9.8" cy="8" r=".7" fill="currentColor" stroke="none"></circle>
+              </svg>
+              Agents
+            </a>
             <a class="nav-item" href="#/settings" data-tab="settings">
               <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
                 <circle cx="8" cy="8" r="2.2"></circle>
@@ -564,11 +573,118 @@
         </div>
       </section>
 
+      <section class="view" data-view="agents" aria-labelledby="agents-heading" hidden>
+        <div class="view-head">
+          <div>
+            <h2 id="agents-heading">Agents</h2>
+            <p class="muted">Connect AI agents through MCP, inspect scoped tokens, and test connectivity.</p>
+          </div>
+          <div class="filters" role="group" aria-label="Agent actions">
+            <a class="btn" href="/llms.txt" target="_blank" rel="noopener">Agent guide</a>
+            <button id="agents-refresh" class="btn" type="button">Refresh</button>
+          </div>
+        </div>
+        <div id="agents-summary" class="summary-grid"></div>
+        <div class="reports-grid">
+          <section class="panel" aria-labelledby="agents-mcp-title">
+            <div class="panel-head">
+              <h3 id="agents-mcp-title">MCP connection</h3>
+              <span class="muted small">Streamable HTTP · stateless</span>
+            </div>
+            <div class="agent-card">
+              <div class="agent-endpoint">
+                <span class="field-label">Endpoint</span>
+                <code id="agents-mcp-url" class="agent-code"></code>
+              </div>
+              <div class="agent-actions">
+                <button id="agents-copy-url" class="btn btn-sm" type="button">Copy URL</button>
+                <button id="agents-test-mcp-btn" class="btn btn-primary btn-sm" type="button">Test MCP</button>
+              </div>
+              <label class="field">
+                <span>Optional API token for scope test</span>
+                <input id="agents-test-token" type="password" placeholder="Leave blank to use current session" autocomplete="off">
+              </label>
+              <pre id="agents-mcp-output" class="agent-test-output">Run “Test MCP” to perform initialize, tools/list, resources/list, and prompts/list.</pre>
+            </div>
+          </section>
+          <section class="panel" aria-labelledby="agents-oauth-title">
+            <div class="panel-head">
+              <h3 id="agents-oauth-title">OAuth 2.1</h3>
+              <span id="agents-oauth-status" class="pill pill-neutral">Not configured</span>
+            </div>
+            <div class="agent-card">
+              <p class="muted small">Bearer tokens are active today. OAuth is not configured yet; hosted connectors will need it once a public issuer URL and OAuth KV namespace are set.</p>
+              <div class="agent-actions">
+                <button id="agents-test-oauth-btn" class="btn btn-sm" type="button">Test OAuth discovery</button>
+              </div>
+              <pre id="agents-oauth-output" class="agent-test-output">Discovery test checks /.well-known/oauth-protected-resource/mcp and /.well-known/oauth-authorization-server.</pre>
+            </div>
+          </section>
+        </div>
+        <section class="panel" aria-labelledby="agents-connections-title">
+          <div class="panel-head">
+            <h3 id="agents-connections-title">Connected agents</h3>
+            <div class="panel-head-actions">
+              <span id="agents-connections-meta" class="muted small"></span>
+              <button id="agents-create-token-btn" class="btn btn-primary btn-sm" type="button">Create token</button>
+            </div>
+          </div>
+          <div class="table-wrap table-wrap-flush">
+            <table class="data-table" aria-label="Connected agents">
+              <thead>
+                <tr>
+                  <th scope="col">Agent / token</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Scopes</th>
+                  <th scope="col">Last used</th>
+                  <th scope="col">MCP calls</th>
+                  <th scope="col">API writes</th>
+                  <th scope="col">Last tool</th>
+                  <th scope="col">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="agents-connections-body"></tbody>
+            </table>
+          </div>
+          <div class="list-footer">
+            <span id="agents-connections-count" class="muted small"></span>
+            <div id="agents-connections-pager" class="pager" role="group" aria-label="Agent connections pagination" hidden></div>
+          </div>
+        </section>
+        <section class="panel settings-panel" aria-labelledby="agents-activity-title">
+          <div class="panel-head">
+            <h3 id="agents-activity-title">Agent activity</h3>
+            <span id="agent-activity-meta" class="muted small"></span>
+          </div>
+          <div class="table-wrap table-wrap-flush">
+            <table class="data-table" aria-label="Agent activity">
+              <thead>
+                <tr>
+                  <th scope="col">Time</th>
+                  <th scope="col">Interface</th>
+                  <th scope="col">Action</th>
+                  <th scope="col">Tool / path</th>
+                  <th scope="col">Token</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Duration</th>
+                </tr>
+              </thead>
+              <tbody id="agent-activity-body"></tbody>
+            </table>
+          </div>
+          <div class="list-footer">
+            <span id="agent-activity-count" class="muted small"></span>
+            <div id="agent-activity-pager" class="pager" role="group" aria-label="Agent activity pagination" hidden></div>
+          </div>
+        </section>
+        <p class="muted small">MCP is stateless: an agent is marked connected when its token has been used recently. MCP calls and scoped-token writes appear in Agent activity above.</p>
+      </section>
+
       <section class="view" data-view="settings" aria-labelledby="settings-heading" hidden>
         <div class="view-head">
           <div>
             <h2 id="settings-heading">Settings</h2>
-            <p class="muted">Account, base currency, manual FX rates, and API tokens.</p>
+            <p class="muted">Profile, base currency, and manual FX rates.</p>
           </div>
           <div class="filters" role="group" aria-label="Settings actions">
             <button id="logout-btn" class="btn" type="button">Sign out</button>
@@ -586,22 +702,7 @@
               <div><button id="profile-submit" class="btn btn-primary" type="submit">Save profile</button></div>
             </form>
           </section>
-          <section class="panel" aria-labelledby="settings-tokens-title">
-            <div class="panel-head"><h3 id="settings-tokens-title">API tokens</h3></div>
-            <form id="token-form" class="inline-form">
-              <div id="token-error" class="form-error" role="alert" hidden></div>
-              <label class="field"><span>Token name</span><input id="token-name" required maxlength="120" placeholder="iPhone Shortcut" autocomplete="off"></label>
-              <div><button id="token-submit" class="btn btn-primary" type="submit">Create token</button></div>
-              <div id="token-created" class="token-box" hidden></div>
-            </form>
-            <div id="tokens-list" class="token-list"></div>
-            <div class="list-footer">
-              <span id="tokens-count" class="muted small"></span>
-              <div id="tokens-pager" class="pager" role="group" aria-label="API token pagination" hidden></div>
-            </div>
-          </section>
-        </div>
-        <section class="panel settings-panel" aria-labelledby="settings-fx-title">
+          <section class="panel" aria-labelledby="settings-fx-title">
           <div class="panel-head"><h3 id="settings-fx-title">Manual FX rates</h3><span id="fx-base" class="muted small"></span></div>
           <form id="fx-form" class="inline-form fx-form">
             <div id="fx-error" class="form-error" role="alert" hidden></div>
@@ -646,6 +747,36 @@
         <span><kbd>esc</kbd> close</span>
       </div>
     </div>
+  </dialog>
+
+  <!-- Create API token -->
+  <dialog id="token-dialog" class="drawer" aria-labelledby="token-dialog-title">
+    <form id="token-form" class="drawer-form">
+      <div class="drawer-head">
+        <div>
+          <p class="eyebrow">Agent access</p>
+          <h2 id="token-dialog-title">Create API token</h2>
+        </div>
+        <button class="btn btn-ghost icon-btn" type="button" data-close aria-label="Close">✕</button>
+      </div>
+      <div class="drawer-body">
+        <p class="muted help">Create a scoped credential for an MCP agent or API automation. Read + write is recommended for agents.</p>
+        <div id="token-error" class="form-error" role="alert" hidden></div>
+        <label class="field"><span>Token name</span><input id="token-name" required maxlength="120" placeholder="Claude Code agent" autocomplete="off"></label>
+        <div class="scope-grid" role="group" aria-label="Token scopes">
+          <label class="checkbox"><input id="token-scope-read" type="checkbox" value="read" checked> Read</label>
+          <label class="checkbox"><input id="token-scope-write" type="checkbox" value="write" checked> Write</label>
+          <label class="checkbox"><input id="token-scope-delete" type="checkbox" value="delete"> Delete</label>
+          <label class="checkbox"><input id="token-scope-admin" type="checkbox" value="admin"> Admin</label>
+        </div>
+        <p class="muted small">Delete allows destructive tools; Admin includes all scopes and token management.</p>
+        <div id="token-created" class="token-box" hidden></div>
+      </div>
+      <div class="drawer-foot">
+        <button class="btn" type="button" data-close>Close</button>
+        <button id="token-submit" class="btn btn-primary" type="submit">Create token</button>
+      </div>
+    </form>
   </dialog>
 
   <!-- Ingest SMS -->

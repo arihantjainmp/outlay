@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import type { AppDependencies } from '../deps';
+import { ALL_SCOPES, DEFAULT_TOKEN_SCOPES } from '../domain/agent';
 import type { AppContext } from '../http/types';
 
 export function createMetaRoutes(_deps: AppDependencies = {}): Hono<AppContext> {
@@ -18,6 +19,15 @@ export function createMetaRoutes(_deps: AppDependencies = {}): Hono<AppContext> 
         auth: {
           schemes: ['bearer', 'session-cookie', 'x-api-key'],
           bearerTypes: ['session', 'api-token'],
+          scopes: ALL_SCOPES,
+          defaultTokenScopes: DEFAULT_TOKEN_SCOPES,
+        },
+        agent: {
+          mcpEndpoint: '/mcp',
+          mcpTransport: 'streamable-http',
+          docsUrl: '/llms.txt',
+          activityUrl: '/v1/agent/activity',
+          connectionsUrl: '/v1/agent/connections',
         },
         user: {
           id: user.id,
@@ -37,6 +47,9 @@ export function createMetaRoutes(_deps: AppDependencies = {}): Hono<AppContext> 
           transactionIdempotency: true,
           messageIdempotency: true,
           search: true,
+          agentActivity: true,
+          mcp: true,
+          scopedTokens: true,
         },
         ai: {
           decisionModel: env.AI_MODEL_DECISION?.trim() || '@cf/cloudflare/clef-2',

@@ -22,6 +22,11 @@ import {
   verifyPassword,
 } from '../domain/auth';
 import { normalizeCurrency } from '../domain/money';
+import {
+  DEFAULT_TOKEN_SCOPES,
+  TOKEN_SCOPES,
+  type TokenScope,
+} from '../domain/agent';
 import type { PublicUser, UserRecord } from '../domain/tracker';
 import { ApiError } from '../http/errors';
 import { paginateArray, paginationQueryFields } from '../http/pagination';
@@ -68,6 +73,7 @@ const updateMeSchema = z
 
 const createTokenSchema = z.strictObject({
   name: z.string().trim().min(1).max(120),
+  scopes: z.array(z.enum(TOKEN_SCOPES)).min(1).max(4).optional(),
 });
 
 export function serializeUser(user: UserRecord): PublicUser {
@@ -209,6 +215,7 @@ export function createAuthRoutes(deps: AppDependencies = {}): Hono<AppContext> {
         id: token.id,
         name: token.name,
         tokenPrefix: token.tokenPrefix,
+        scopes: token.scopes,
         lastUsedAt: token.lastUsedAt === null ? null : new Date(token.lastUsedAt).toISOString(),
         createdAt: new Date(token.createdAt).toISOString(),
       })),
@@ -223,12 +230,14 @@ export function createAuthRoutes(deps: AppDependencies = {}): Hono<AppContext> {
     const input = validateInput(createTokenSchema, await readJsonBody(c));
     const raw = generateToken('outlay_');
     const now = clock();
+    const scopes: TokenScope[] = input.scopes ? Array.from(new Set(input.scopes)) : [...DEFAULT_TOKEN_SCOPES];
     const token = await createApiToken(c.env.DB, {
       id: id(),
       userId: c.get('userId'),
       name: input.name,
       tokenPrefix: tokenPrefix(raw),
       tokenHash: await hashToken(raw),
+      scopes,
       now,
     });
     return c.json(
@@ -237,6 +246,7 @@ export function createAuthRoutes(deps: AppDependencies = {}): Hono<AppContext> {
           id: token.id,
           name: token.name,
           tokenPrefix: token.tokenPrefix,
+          scopes: token.scopes,
           token: raw,
           createdAt: new Date(token.createdAt).toISOString(),
         },

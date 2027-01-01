@@ -1,6 +1,7 @@
 import type { Hono } from 'hono';
 import type { AppEnv } from '../env';
 
+import type { AuthPrincipal } from '../domain/agent';
 import type { UserRecord } from '../domain/tracker';
 
 export interface AppContext {
@@ -9,6 +10,7 @@ export interface AppContext {
     requestId: string;
     userId: string;
     user: UserRecord;
+    auth: AuthPrincipal;
   };
 }
 

@@ -44,7 +44,8 @@ const state = {
   categoriesPage: { items: [], page: 1, totalPages: 1, total: null, limit: 25, loading: false, requestId: 0 },
   recurring: { items: [], page: 1, totalPages: 1, total: null, limit: 25, loading: false, requestId: 0 },
   fxRates: { items: [], page: 1, totalPages: 1, total: null, limit: 25, loading: false, requestId: 0 },
-  tokens: { items: [], page: 1, totalPages: 1, total: null, limit: 25, loading: false, requestId: 0 },
+  agentActivity: { items: [], page: 1, totalPages: 1, total: null, limit: 25, loading: false, requestId: 0 },
+  agents: { items: [], page: 1, totalPages: 1, total: null, limit: 25, loading: false, requestId: 0, meta: null },
 };
 const NAV_GROUPS_KEY = 'outlay.navGroups';
 const PAGE_TITLES = {
@@ -55,6 +56,7 @@ const PAGE_TITLES = {
   categories: 'Categories',
   reports: 'Reports',
   recurring: 'Recurring',
+  agents: 'Agents',
   settings: 'Settings',
 };
 const TABS = new Set(Object.keys(PAGE_TITLES));
@@ -66,7 +68,8 @@ const COMMAND_PAGES = [
   { tab: 'categories', label: 'Categories', description: 'Manage spending categories', keywords: 'taxonomy' },
   { tab: 'messages', label: 'Messages', description: 'SMS pipeline and processing history', keywords: 'sms otp ingestion' },
   { tab: 'recurring', label: 'Recurring', description: 'Scheduled transactions and templates', keywords: 'subscriptions bills' },
-  { tab: 'settings', label: 'Settings', description: 'Profile, FX rates, and API tokens', keywords: 'account currency tokens' },
+  { tab: 'agents', label: 'Agents', description: 'Connect and test AI agents over MCP', keywords: 'mcp ai oauth agent tokens' },
+  { tab: 'settings', label: 'Settings', description: 'Profile, base currency, and FX rates', keywords: 'account currency fx' },
 ];
 const COMMAND_ACTIONS = [
   {
@@ -1488,6 +1491,7 @@ function showTab(tab, { reload = true } = {}) {
     else if (target === 'categories') loadCategories();
     else if (target === 'reports') loadReports();
     else if (target === 'recurring') loadRecurring();
+    else if (target === 'agents') loadAgents();
     else if (target === 'settings') loadSettings();
   }
 }
@@ -3290,62 +3294,333 @@ async function submitCreateTransaction(event) {
 }
 
 // ---------------------------------------------------------------------------
-// Settings
+// Agents
 // ---------------------------------------------------------------------------
 
-function renderTokens() {
-  const container = $('tokens-list');
-  const { items: tokens } = state.tokens;
-  setListCount('tokens-count', state.tokens, tokens.length);
-  renderPager(
-    'tokens-pager',
-    state.tokens,
-    (page) => loadSettings({ tokensPage: page }),
-    (limit) => loadSettings({ tokensLimit: limit }),
+function statusTone(status) {
+  if (status === 'connected' || status === 'accepted' || status === 'completed') return 'success';
+  if (status === 'idle' || status === 'needs_review' || status === 'warning') return 'warning';
+  if (status === 'failed' || status === 'rejected' || status === 'exceeded') return 'danger';
+  return 'neutral';
+}
+
+function renderAgentConnections() {
+  const collection = state.agents;
+  const tbody = $('agents-connections-body');
+  const meta = collection.meta;
+  const connected = meta?.connectedTokens ?? collection.items.filter((item) => item.status === 'connected').length;
+  const mcpAgents = meta?.mcpTokens ?? collection.items.filter((item) => item.mcpCalls > 0).length;
+  $('agents-summary').replaceChildren(
+    ...summaryCards([
+      ['Connected agents', `${connected} / ${collection.total ?? collection.items.length}`, 'Tokens used in the last 30 days'],
+      ['MCP-active agents', String(mcpAgents), 'Tokens with MCP tool calls'],
+      ['MCP endpoint', '/mcp', location.host],
+    ]),
   );
-  if (tokens.length === 0) {
-    container.replaceChildren(h('p', { class: 'muted small' }, 'No API tokens yet.'));
+  $('agents-connections-meta').textContent = collection.total !== null ? `${collection.total} scoped token${collection.total === 1 ? '' : 's'}` : '';
+  setListCount('agents-connections-count', collection, collection.items.length);
+  renderPager(
+    'agents-connections-pager',
+    collection,
+    (page) => loadAgents({ page }),
+    (limit) => loadAgents({ limit }),
+  );
+  if (collection.items.length === 0) {
+    tbody.replaceChildren(emptyRow(8, 'No agents connected yet', 'Use “Create token” to make a scoped credential, then connect an MCP client.'));
     return;
   }
-  container.replaceChildren(
-    ...tokens.map((token) =>
+  tbody.replaceChildren(
+    ...collection.items.map((agent) =>
       h(
-        'div',
-        { class: 'token-row' },
+        'tr',
+        {},
         h(
-          'div',
+          'td',
           {},
-          h('div', { class: 'cell-main' }, token.name),
+          h('div', { class: 'cell-main' }, agent.name),
+          h('div', { class: 'cell-sub mono' }, `${agent.tokenPrefix}…`),
+        ),
+        h('td', {}, pill(agent.status === 'connected' ? 'connected' : agent.status === 'idle' ? 'idle' : 'ready', statusTone(agent.status))),
+        h(
+          'td',
+          {},
           h(
             'div',
-            { class: 'cell-sub mono' },
-            `${token.tokenPrefix}… · created ${formatShort(token.createdAt)}${token.lastUsedAt ? ` · used ${formatShort(token.lastUsedAt)}` : ''}`,
+            { class: 'pill-row' },
+            ...(agent.scopes ?? []).map((scope) => pill(scope, scope === 'admin' ? 'warning' : scope === 'delete' ? 'danger' : 'neutral')),
           ),
         ),
+        h('td', { class: 'nowrap' }, agent.lastUsedAt ? formatShort(agent.lastUsedAt) : 'Never'),
+        h('td', { class: 'num' }, String(agent.mcpCalls ?? 0)),
+        h('td', { class: 'num' }, String(agent.apiCalls ?? 0)),
+        h('td', { class: 'cell-sub mono', style: { overflowWrap: 'anywhere' } }, agent.lastTool || '—'),
         h(
-          'button',
-          {
-            class: 'btn btn-sm btn-danger',
-            type: 'button',
-            on: {
-              click: async () => {
-                if (!window.confirm(`Revoke API token "${token.name}"?`)) return;
-                try {
-                  await api(`/v1/auth/tokens/${encodeURIComponent(token.id)}`, { method: 'DELETE' });
-                  toast('API token revoked');
-                  await loadSettings();
-                } catch (err) {
-                  toast(formatApiError(err), 'error');
-                }
+          'td',
+          {},
+          h(
+            'button',
+            {
+              class: 'btn btn-sm btn-danger',
+              type: 'button',
+              on: {
+                click: async () => {
+                  if (!window.confirm(`Revoke token "${agent.name}"?`)) return;
+                  try {
+                    await api(`/v1/auth/tokens/${encodeURIComponent(agent.id)}`, { method: 'DELETE' });
+                    toast('API token revoked');
+                    await loadAgents();
+                  } catch (err) {
+                    toast(formatApiError(err), 'error');
+                  }
+                },
               },
             },
-          },
-          'Revoke',
+            'Revoke',
+          ),
         ),
       ),
     ),
   );
 }
+
+async function loadAgents({ page = null, limit = null, activityPage = null, activityLimit = null } = {}) {
+  const collection = state.agents;
+  const activity = state.agentActivity;
+  if (limit !== null) {
+    collection.limit = limit;
+    collection.page = 1;
+  } else if (page !== null) {
+    collection.page = page;
+  }
+  if (activityLimit !== null) {
+    activity.limit = activityLimit;
+    activity.page = 1;
+  } else if (activityPage !== null) {
+    activity.page = activityPage;
+  }
+  const requestId = ++collection.requestId;
+  const activityRequestId = ++activity.requestId;
+  try {
+    const [res, activityRes] = await Promise.all([
+      api(`/v1/agent/connections?limit=${collection.limit}&page=${collection.page}`),
+      api(`/v1/agent/activity?limit=${activity.limit}&page=${activity.page}`),
+    ]);
+    if (requestId !== collection.requestId) return;
+    collection.items = res.data;
+    collection.meta = res.meta ?? null;
+    collection.page = res.pagination?.page ?? collection.page;
+    collection.totalPages = res.pagination?.totalPages ?? 1;
+    collection.total = res.pagination?.total ?? null;
+    collection.limit = res.pagination?.limit ?? collection.limit;
+    $('agents-mcp-url').textContent = `${location.origin}/mcp`;
+    renderAgentConnections();
+    if (activityRequestId === activity.requestId) {
+      activity.items = activityRes.data;
+      activity.page = activityRes.pagination?.page ?? activity.page;
+      activity.totalPages = activityRes.pagination?.totalPages ?? 1;
+      activity.total = activityRes.pagination?.total ?? null;
+      activity.limit = activityRes.pagination?.limit ?? activity.limit;
+      renderAgentActivity();
+    }
+  } catch (err) {
+    if (requestId !== collection.requestId) return;
+    toast(formatApiError(err), 'error');
+    $('agents-connections-body').replaceChildren(errorBlock(err, () => loadAgents()));
+  }
+}
+
+let mcpTestRequestId = 0;
+function parseMcpHttpBody(text) {
+  const dataLines = text
+    .split('\n')
+    .filter((line) => line.startsWith('data:'))
+    .map((line) => line.slice(5).trim());
+  return JSON.parse(dataLines.length ? dataLines[dataLines.length - 1] : text);
+}
+
+async function callMcp(method, params, token) {
+  const headers = {
+    'content-type': 'application/json',
+    accept: 'application/json, text/event-stream',
+  };
+  if (token) headers.authorization = `Bearer ${token}`;
+  const response = await fetch('/mcp', {
+    method: 'POST',
+    credentials: token ? 'omit' : 'same-origin',
+    headers,
+    body: JSON.stringify({ jsonrpc: '2.0', id: ++mcpTestRequestId, method, params }),
+  });
+  const text = await response.text();
+  let body;
+  try {
+    body = parseMcpHttpBody(text);
+  } catch {
+    body = null;
+  }
+  if (!response.ok) {
+    const message = body?.error?.message || response.statusText || `HTTP ${response.status}`;
+    throw new Error(`${response.status}: ${message}`);
+  }
+  if (body?.error) throw new Error(body.error.message || 'MCP error');
+  return body.result;
+}
+
+async function testMcpConnection() {
+  const button = $('agents-test-mcp-btn');
+  const output = $('agents-mcp-output');
+  const token = $('agents-test-token').value.trim();
+  button.disabled = true;
+  output.textContent = 'Testing MCP connection...';
+  try {
+    const init = await callMcp(
+      'initialize',
+      { protocolVersion: '2026-07-28', capabilities: {}, clientInfo: { name: 'Outlay Agents UI', version: '1.0.0' } },
+      token,
+    );
+    const tools = await callMcp('tools/list', {}, token);
+    const resources = await callMcp('resources/list', {}, token);
+    const prompts = await callMcp('prompts/list', {}, token);
+    const toolNames = (tools?.tools ?? []).map((tool) => tool.name);
+    let overviewCall = 'not run';
+    if (toolNames.includes('get_overview')) {
+      const result = await callMcp('tools/call', { name: 'get_overview', arguments: {} }, token);
+      overviewCall = result?.isError ? 'error' : 'ok';
+    }
+    const summary = {
+      ok: true,
+      server: init?.serverInfo ?? null,
+      protocolVersion: init?.protocolVersion ?? null,
+      auth: token ? 'api-token' : 'session-cookie',
+      tools: { count: toolNames.length, names: toolNames },
+      resources: (resources?.resources ?? []).length,
+      prompts: (prompts?.prompts ?? []).length,
+      overviewCall,
+    };
+    output.textContent = JSON.stringify(summary, null, 2);
+    toast('MCP connection verified');
+    await loadAgents();
+  } catch (err) {
+    output.textContent = JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err) }, null, 2);
+    toast(formatApiError(err), 'error');
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function testOAuthDiscovery() {
+  const button = $('agents-test-oauth-btn');
+  const output = $('agents-oauth-output');
+  const statusPill = $('agents-oauth-status');
+  button.disabled = true;
+  output.textContent = 'Checking OAuth discovery endpoints...';
+  try {
+    const paths = ['/.well-known/oauth-protected-resource/mcp', '/.well-known/oauth-authorization-server'];
+    const results = [];
+    for (const path of paths) {
+      const response = await fetch(path, { headers: { accept: 'application/json' }, credentials: 'omit' });
+      const text = await response.text();
+      const contentType = response.headers.get('content-type') || '';
+      let valid = false;
+      let parsed = null;
+      if (response.status === 200 && contentType.includes('application/json')) {
+        try {
+          parsed = JSON.parse(text);
+          valid = path.includes('protected-resource')
+            ? typeof parsed?.resource === 'string'
+            : typeof parsed?.issuer === 'string';
+        } catch {
+          parsed = null;
+        }
+      }
+      results.push({
+        path,
+        status: response.status,
+        contentType,
+        valid,
+        ...(parsed ? { issuer: parsed.issuer, resource: parsed.resource } : { body: text.slice(0, 160) }),
+      });
+    }
+    const unauth = await fetch('/mcp', {
+      method: 'POST',
+      credentials: 'omit',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: { protocolVersion: '2026-07-28', capabilities: {}, clientInfo: { name: 'Outlay Agents UI', version: '1.0.0' } },
+      }),
+    });
+    const unauthText = await unauth.text();
+    const discoveryOk = results.every((item) => item.valid);
+    statusPill.textContent = discoveryOk ? 'Configured' : 'Not configured';
+    statusPill.className = `pill ${discoveryOk ? 'pill-success' : 'pill-neutral'}`;
+    output.textContent = JSON.stringify(
+      {
+        oauthDiscovery: results,
+        unauthenticatedMcp: {
+          status: unauth.status,
+          wwwAuthenticate: unauth.headers.get('www-authenticate'),
+          body: unauthText.slice(0, 240),
+        },
+        oauthConfigured: discoveryOk,
+      },
+      null,
+      2,
+    );
+    toast(discoveryOk ? 'OAuth discovery available' : 'OAuth discovery is not configured yet');
+  } catch (err) {
+    output.textContent = `OAuth discovery test failed: ${err instanceof Error ? err.message : String(err)}`;
+    toast('OAuth discovery test failed', 'error');
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function renderAgentActivity() {
+  const tbody = $('agent-activity-body');
+  const collection = state.agentActivity;
+  setListCount('agent-activity-count', collection, collection.items.length);
+  renderPager(
+    'agent-activity-pager',
+    collection,
+    (page) => loadAgents({ activityPage: page }),
+    (limit) => loadAgents({ activityLimit: limit }),
+  );
+  $('agent-activity-meta').textContent = collection.total !== null ? `${collection.total} event${collection.total === 1 ? '' : 's'}` : '';
+  if (collection.items.length === 0) {
+    tbody.replaceChildren(emptyRow(7, 'No agent activity yet', 'API token writes and MCP tool calls will appear here.'));
+    return;
+  }
+  tbody.replaceChildren(
+    ...collection.items.map((entry) => {
+      const target = entry.toolName || [entry.method, entry.path].filter(Boolean).join(' ') || '—';
+      return h(
+        'tr',
+        {},
+        h('td', { class: 'nowrap' }, formatFull(entry.createdAt)),
+        h('td', {}, pill(entry.interface === 'mcp' ? 'MCP' : 'API', entry.interface === 'mcp' ? 'info' : 'neutral')),
+        h('td', { class: 'nowrap' }, entry.action),
+        h('td', { class: 'mono cell-sub', style: { overflowWrap: 'anywhere' } }, target),
+        h('td', {}, entry.tokenName ?? '—'),
+        h(
+          'td',
+          {},
+          pill(
+            String(entry.status),
+            entry.status < 400 ? 'success' : entry.status < 500 ? 'warning' : 'danger',
+          ),
+          entry.errorCode ? h('div', { class: 'cell-sub' }, entry.errorCode) : null,
+        ),
+        h('td', { class: 'num nowrap' }, entry.durationMs === null ? '—' : `${entry.durationMs} ms`),
+      );
+    }),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
 
 function renderFxRates() {
   const tbody = $('fx-body');
@@ -3397,16 +3672,8 @@ function renderFxRates() {
   );
 }
 
-async function loadSettings({
-  fxPage = null,
-  fxReset = false,
-  fxLimit = null,
-  tokensPage = null,
-  tokensReset = false,
-  tokensLimit = null,
-} = {}) {
+async function loadSettings({ fxPage = null, fxReset = false, fxLimit = null } = {}) {
   const fx = state.fxRates;
-  const tokens = state.tokens;
   if (fxLimit !== null) {
     fx.limit = fxLimit;
     fx.page = 1;
@@ -3419,25 +3686,11 @@ async function loadSettings({
   } else if (fxPage !== null) {
     fx.page = fxPage;
   }
-  if (tokensLimit !== null) {
-    tokens.limit = tokensLimit;
-    tokens.page = 1;
-    tokens.totalPages = 1;
-    tokens.total = null;
-  } else if (tokensReset) {
-    tokens.page = 1;
-    tokens.totalPages = 1;
-    tokens.total = null;
-  } else if (tokensPage !== null) {
-    tokens.page = tokensPage;
-  }
   const fxRequestId = ++fx.requestId;
-  const tokensRequestId = ++tokens.requestId;
   try {
-    const [meRes, fxRes, tokensRes] = await Promise.all([
+    const [meRes, fxRes] = await Promise.all([
       api('/v1/auth/me'),
       api(`/v1/fx-rates?limit=${fx.limit}&page=${fx.page}`),
-      api(`/v1/auth/tokens?limit=${tokens.limit}&page=${tokens.page}`),
     ]);
     state.user = meRes.data;
     renderAccountButton();
@@ -3453,14 +3706,6 @@ async function loadSettings({
       fx.total = fxRes.pagination?.total ?? null;
       fx.limit = fxRes.pagination?.limit ?? fx.limit;
       renderFxRates();
-    }
-    if (tokensRequestId === tokens.requestId) {
-      tokens.items = tokensRes.data;
-      tokens.page = tokensRes.pagination?.page ?? tokens.page;
-      tokens.totalPages = tokensRes.pagination?.totalPages ?? 1;
-      tokens.total = tokensRes.pagination?.total ?? null;
-      tokens.limit = tokensRes.pagination?.limit ?? tokens.limit;
-      renderTokens();
     }
   } catch (err) {
     toast(formatApiError(err), 'error');
@@ -3518,14 +3763,24 @@ async function submitToken(event) {
   errorBox.hidden = true;
   const name = $('token-name').value.trim();
   if (!name) return;
+  const scopes = ['read', 'write', 'delete', 'admin'].filter((scope) => $(`token-scope-${scope}`).checked);
+  if (scopes.length === 0) {
+    errorBox.textContent = 'Select at least one scope.';
+    errorBox.hidden = false;
+    return;
+  }
   try {
-    const result = await api('/v1/auth/tokens', { method: 'POST', body: { name } });
+    const result = await api('/v1/auth/tokens', { method: 'POST', body: { name, scopes } });
     $('token-name').value = '';
+    $('token-scope-read').checked = true;
+    $('token-scope-write').checked = true;
+    $('token-scope-delete').checked = false;
+    $('token-scope-admin').checked = false;
     const box = $('token-created');
     box.hidden = false;
     box.textContent = `Copy this token now — it will not be shown again:\n${result.data.token}`;
     toast('API token created');
-    await loadSettings({ tokensReset: true });
+    await loadAgents();
   } catch (err) {
     errorBox.textContent = formatApiError(err);
     errorBox.hidden = false;
@@ -3673,6 +3928,29 @@ function wireEvents() {
   $('recurring-dialog').addEventListener('close', () => {
     $('recurring-error').hidden = true;
   });
+  $('agents-refresh').addEventListener('click', () => loadAgents());
+  $('agents-create-token-btn').addEventListener('click', () => {
+    $('token-error').hidden = true;
+    $('token-created').hidden = true;
+    $('token-created').textContent = '';
+    $('token-name').value = '';
+    $('token-scope-read').checked = true;
+    $('token-scope-write').checked = true;
+    $('token-scope-delete').checked = false;
+    $('token-scope-admin').checked = false;
+    $('token-dialog').showModal();
+    $('token-name').focus();
+  });
+  $('agents-copy-url').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(`${location.origin}/mcp`);
+      toast('MCP URL copied');
+    } catch {
+      toast('Could not copy URL', 'error');
+    }
+  });
+  $('agents-test-mcp-btn').addEventListener('click', testMcpConnection);
+  $('agents-test-oauth-btn').addEventListener('click', testOAuthDiscovery);
   $('profile-form').addEventListener('submit', submitProfile);
   $('fx-form').addEventListener('submit', submitFx);
   $('token-form').addEventListener('submit', submitToken);

@@ -30,6 +30,7 @@ const integer = { type: 'integer' };
 const errorResponses = {
   '400': errorResponse('Validation or request error'),
   '401': errorResponse('Authentication required'),
+  '403': errorResponse('Insufficient token scope or forbidden'),
   '404': errorResponse('Resource not found'),
   '409': errorResponse('Conflict'),
   '413': errorResponse('Payload too large'),
@@ -117,6 +118,8 @@ export const openApiDocument = {
     { name: 'Search' },
     { name: 'SMS' },
     { name: 'Overview' },
+    { name: 'Agent' },
+    { name: 'MCP' },
   ],
   security: bearerAuth,
   paths: {
@@ -257,7 +260,20 @@ export const openApiDocument = {
           required: true,
           content: {
             'application/json': {
-              schema: { type: 'object', required: ['name'], properties: { name: string() } },
+              schema: {
+                type: 'object',
+                required: ['name'],
+                properties: {
+                  name: string(),
+                  scopes: {
+                    type: 'array',
+                    items: { type: 'string', enum: ['read', 'write', 'delete', 'admin'] },
+                    minItems: 1,
+                    uniqueItems: true,
+                    description: 'Token scopes; defaults to read + write. admin is a super-scope for token/profile management.',
+                  },
+                },
+              },
             },
           },
         },
@@ -884,13 +900,91 @@ export const openApiDocument = {
         responses: { '200': ok(dataEnvelope(ref('Overview'))) },
       },
     },
+    '/v1/agent/connections': {
+      get: {
+        tags: ['Agent'],
+        summary: 'List scoped token agents with connection status and usage',
+        parameters: [...pageLimitParams],
+        responses: {
+          '200': ok({
+            type: 'object',
+            required: ['data', 'pagination', 'meta'],
+            properties: {
+              data: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    id: string(),
+                    name: string(),
+                    tokenPrefix: string(),
+                    scopes: { type: 'array', items: { type: 'string' } },
+                    status: { type: 'string', enum: ['connected', 'idle', 'ready'] },
+                    createdAt: string('date-time'),
+                    lastUsedAt: { oneOf: [string('date-time'), { type: 'null' }] },
+                    lastActivityAt: { oneOf: [string('date-time'), { type: 'null' }] },
+                    mcpCalls: integer,
+                    apiCalls: integer,
+                    lastTool: nullableString(),
+                  },
+                },
+              },
+              pagination: ref('Pagination'),
+              meta: { type: 'object' },
+            },
+          }),
+          '401': errorResponses['401'],
+          '403': errorResponses['403'],
+        },
+      },
+    },
+    '/v1/agent/activity': {
+      get: {
+        tags: ['Agent'],
+        summary: 'List API/MCP agent activity for the caller',
+        parameters: [
+          { name: 'interface', in: 'query', schema: { type: 'string', enum: ['api', 'mcp'] } },
+          ...pageLimitParams,
+        ],
+        responses: {
+          '200': ok({
+            type: 'object',
+            required: ['data', 'pagination'],
+            properties: {
+              data: { type: 'array', items: ref('AgentAudit') },
+              pagination: ref('Pagination'),
+            },
+          }),
+          '401': errorResponses['401'],
+          '403': errorResponses['403'],
+        },
+      },
+    },
+    '/mcp': {
+      post: {
+        tags: ['MCP'],
+        summary: 'Remote MCP server (Streamable HTTP, stateless JSON-RPC)',
+        description:
+          'MCP clients connect here with a scoped Bearer token (or session token locally). Tools, resources, and prompts are filtered by the token scopes. This endpoint is not a REST endpoint; see /llms.txt and the MCP protocol.',
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { type: 'object', additionalProperties: true } } },
+        },
+        responses: {
+          '200': { description: 'MCP JSON-RPC response', content: { 'application/json': { schema: { type: 'object' } } } },
+          '401': errorResponses['401'],
+          '403': errorResponses['403'],
+        },
+      },
+    },
   },
   components: {
     securitySchemes: {
       bearerAuth: {
         type: 'http',
         scheme: 'bearer',
-        description: 'Session token or API token (outlay_...)',
+        description:
+          'Session token or scoped API token (outlay_...). API token scopes: read, write, delete, admin; insufficient scope returns 403 insufficient_scope.',
       },
       sessionCookie: {
         type: 'apiKey',
@@ -930,6 +1024,7 @@ export const openApiDocument = {
           openapiUrl: string(),
           baseUrl: string(),
           auth: { type: 'object' },
+          agent: { type: 'object' },
           user: { type: 'object' },
           capabilities: { type: 'object' },
           ai: { type: 'object' },
@@ -964,7 +1059,26 @@ export const openApiDocument = {
           id: string(),
           name: string(),
           tokenPrefix: string(),
+          scopes: { type: 'array', items: { type: 'string', enum: ['read', 'write', 'delete', 'admin'] } },
           lastUsedAt: { oneOf: [string('date-time'), { type: 'null' }] },
+          createdAt: string('date-time'),
+        },
+      },
+      AgentAudit: {
+        type: 'object',
+        properties: {
+          id: string(),
+          interface: { type: 'string', enum: ['api', 'mcp'] },
+          action: string(),
+          toolName: nullableString(),
+          method: nullableString(),
+          path: nullableString(),
+          status: integer,
+          errorCode: nullableString(),
+          durationMs: { type: ['integer', 'null'] },
+          tokenId: nullableString(),
+          tokenName: nullableString(),
+          detail: { type: 'object', additionalProperties: true },
           createdAt: string('date-time'),
         },
       },

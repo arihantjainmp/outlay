@@ -12,6 +12,7 @@ export const TEST_SESSION_TOKEN = 'test-session-token';
 /** Clears all application tables and seeds a default test account/session. */
 export async function resetDatabase(db: D1Database): Promise<void> {
   await db.batch([
+    db.prepare('DELETE FROM agent_audit_logs'),
     db.prepare('DELETE FROM recurring_occurrences'),
     db.prepare('DELETE FROM recurring_transactions'),
     db.prepare('DELETE FROM fx_rates'),

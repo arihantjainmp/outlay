@@ -1,0 +1,105 @@
+# Outlay
+
+> Outlay is an API-first personal expense tracker on Cloudflare Workers. It ingests SMS through a deterministic OTP guard and Workers AI pipeline, tracks expenses, budgets, recurring templates, FX rates, and monthly reports.
+
+## For AI agents
+
+Outlay exposes two first-class agent surfaces backed by the same business logic:
+
+1. **Remote MCP server**: `POST /mcp` — stateless Streamable HTTP (JSON-RPC 2.0). Supports tools, resources, and prompts.
+2. **REST API**: `/v1/*` — documented by `GET /openapi.json`, discovery at `GET /v1/meta`.
+
+### Authentication
+
+Use `Authorization: Bearer <api-token>`. Create tokens in Agents → Create token, or via `POST /v1/auth/tokens`.
+
+Token scopes:
+
+- `read` — read tools, resources, prompts, and GET requests.
+- `write` — create/update operations (transactions, categories, budgets, FX, recurring, SMS ingest/reprocess).
+- `delete` — destructive deletes.
+- `admin` — super-scope, including profile update and token management.
+
+Default token scopes are `read` and `write`. MCP `tools/list` only returns tools allowed by the token scopes.
+
+### MCP endpoint
+
+- URL: `/mcp`
+- Transport: Streamable HTTP, stateless (`createMcpHandler`). Legacy stateless clients and modern 2026-07-28 clients are supported.
+- Header: `Accept: application/json, text/event-stream`
+- The server builds a fresh MCP server per request; identity comes from the Bearer token. No protocol session is required.
+- Activity is audited in `agent_audit_logs`; view it in the Agents page's Agent activity panel or `GET /v1/agent/activity`.
+
+### MCP tools
+
+Read tools (scope `read`):
+
+- `get_meta` — API capabilities, scopes, models, limits, and MCP discovery.
+- `get_overview` — message/transaction counts and current-month spending/budget summary.
+- `search` — search transactions, SMS messages, and categories.
+- `list_transactions` / `get_transaction` — filtered query and single transaction with source SMS.
+- `list_categories` — spending categories.
+- `list_budgets` — effective limits, spend, remaining, alerts for a month.
+- `list_fx_rates` — manual FX rates.
+- `list_recurring` — recurring templates.
+- `get_monthly_report` / `get_report_dashboard` / `get_spending_trend` — reports and trends.
+- `list_messages` / `get_message` — SMS ingestion status and details.
+- `get_account` — profile and base currency.
+- `list_agent_activity` — recent agent audit events.
+
+Write tools (scope `write`, plus `admin` where noted):
+
+- `create_transaction` (supports `idempotencyKey`) / `update_transaction`
+- `create_category` / `update_category`
+- `create_budget` / `update_budget` / `set_budget_override`
+- `upsert_fx_rate`
+- `create_recurring` / `update_recurring` / `run_recurring_due` / `run_recurring`
+- `ingest_sms` (sync by default) / `reprocess_message` (sync by default)
+- `update_account` (requires `admin`)
+
+Delete tools (scope `delete`):
+
+- `delete_transaction` / `delete_category` / `delete_budget` / `delete_budget_override` / `delete_fx_rate` / `delete_recurring`
+
+All tool responses are JSON text. Errors use `isError: true` with the REST error envelope (`{ "error": { "code", "message", "details"? } }`).
+
+### MCP resources
+
+- `outlay://overview` — account overview.
+- `outlay://meta` — API metadata.
+- `outlay://reports/monthly/{YYYY-MM}` — monthly report.
+- `outlay://budgets/{YYYY-MM}` — monthly budgets.
+- `outlay://transactions/{id}` — transaction detail.
+- `outlay://messages/{id}` — message detail.
+
+### MCP prompts
+
+- `monthly_spending_review` (`month` optional)
+- `budget_checkup` (`month` optional)
+- `sms_review`
+
+### Agent safety
+
+- Money values are returned as exact minor-unit integers plus decimal strings.
+- Transaction create supports `Idempotency-Key`; `create_transaction` exposes `idempotencyKey`.
+- Destructive tools require the `delete` scope and are annotated `destructiveHint: true`.
+- Writes are audited; sensitive SMS bodies, notes, and raw amounts are not stored in audit details.
+- Use `GET /v1/agent/activity` or the Agents page's Agent activity panel to inspect what an agent did.
+
+## REST API quick reference
+
+- OpenAPI 3.1: `/openapi.json`
+- Discovery: `/v1/meta`
+- Health: `/healthz`
+- Auth: `/v1/auth/register`, `/v1/auth/login`, `/v1/auth/me`, `/v1/auth/tokens`
+- SMS ingestion: `POST /v1/messages` (optional `?sync=true`), `GET /v1/messages`, `POST /v1/messages/{id}/reprocess`
+- Transactions: `/v1/transactions` with filters/pagination and `Idempotency-Key`
+- Categories: `/v1/categories`
+- Budgets: `/v1/budgets`, `/v1/budgets/alerts`, `/v1/budgets/{id}/overrides/{month}`
+- FX: `/v1/fx-rates/{currency}`
+- Recurring: `/v1/recurring`, `/v1/recurring/run-due`, `/v1/recurring/{id}/run`
+- Reports: `/v1/reports/monthly`, `/v1/reports/dashboard`, `/v1/reports/trend`
+- Search: `/v1/search?q=...`
+- Overview: `/v1/overview`
+- Agent activity: `/v1/agent/activity`
+- Agent connections: `/v1/agent/connections`

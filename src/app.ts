@@ -2,15 +2,15 @@ import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import type { AppDependencies } from './deps';
-import { ensureLegacyUser, findApiTokenUser, findSessionUser } from './db/users';
-import { hashToken } from './domain/auth';
-import { apiKeysMatch } from './http/auth';
+import { authenticateRequest, enforceApiScope } from './http/auth';
 import { ApiError, errorBody } from './http/errors';
 import type { AppContext } from './http/types';
-import { createAuthRoutes, extractAuthToken } from './routes/auth';
+import { createAgentRoutes } from './routes/agent';
+import { createAuthRoutes } from './routes/auth';
 import { createBudgetRoutes } from './routes/budgets';
 import { createCategoryRoutes } from './routes/categories';
 import { createFxRoutes } from './routes/fx';
+import { createMcpRoutes } from './routes/mcp';
 import { createMessageRoutes } from './routes/messages';
 import { createMetaRoutes } from './routes/meta';
 import { createOverviewRoutes } from './routes/overview';
@@ -19,6 +19,7 @@ import { createReportRoutes } from './routes/reports';
 import { createSearchRoutes } from './routes/search';
 import { createTransactionRoutes } from './routes/transactions';
 import { openApiDocument } from './openapi';
+import { recordAgentAudit } from './services/agent-audit';
 
 export function createApp(deps: AppDependencies = {}): Hono<AppContext> {
   const app = new Hono<AppContext>();
@@ -58,8 +59,8 @@ export function createApp(deps: AppDependencies = {}): Hono<AppContext> {
     }
   });
 
-  // Multi-user auth for /v1/*: session cookie, session Bearer token, API token,
-  // or the legacy single-owner API_KEY (mapped to a local owner account).
+  // Multi-user auth for /v1/*: session cookie, session Bearer token, scoped API
+  // token, or the legacy single-owner API_KEY (mapped to a local owner account).
   app.use('/v1/*', async (c, next) => {
     const path = new URL(c.req.url).pathname;
     if (
@@ -70,30 +71,43 @@ export function createApp(deps: AppDependencies = {}): Hono<AppContext> {
       return next();
     }
     const now = deps.now ? deps.now() : Date.now();
-    const token = extractAuthToken(c);
-    if (token) {
-      const tokenHash = await hashToken(token);
-      const sessionUser = await findSessionUser(c.env.DB, tokenHash, now);
-      if (sessionUser) {
-        c.set('userId', sessionUser.id);
-        c.set('user', sessionUser);
-        return next();
-      }
-      const apiTokenUser = await findApiTokenUser(c.env.DB, tokenHash, now);
-      if (apiTokenUser) {
-        c.set('userId', apiTokenUser.id);
-        c.set('user', apiTokenUser);
-        return next();
-      }
-      const expected = c.env.API_KEY?.trim();
-      if (expected && (await apiKeysMatch(token, expected))) {
-        const legacy = await ensureLegacyUser(c.env.DB, now);
-        c.set('userId', legacy.id);
-        c.set('user', legacy);
-        return next();
+    const { user, auth } = await authenticateRequest(c, now);
+    c.set('userId', user.id);
+    c.set('user', user);
+    c.set('auth', auth);
+
+    const startedAt = performance.now();
+    let thrown: unknown;
+    try {
+      enforceApiScope(c, path);
+      await next();
+    } catch (err) {
+      thrown = err;
+      throw err;
+    } finally {
+      if (auth.interface === 'api-token' && !['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
+        const status =
+          thrown === undefined
+            ? c.res.status
+            : thrown instanceof ApiError
+              ? thrown.status
+              : thrown instanceof HTTPException
+                ? thrown.status
+                : 500;
+        await recordAgentAudit(c.env.DB, {
+          userId: user.id,
+          tokenId: auth.tokenId,
+          tokenName: auth.tokenName,
+          interface: 'api',
+          action: 'api.request',
+          method: c.req.method,
+          path,
+          status,
+          errorCode: thrown instanceof ApiError ? thrown.code : null,
+          durationMs: Math.round(performance.now() - startedAt),
+        });
       }
     }
-    throw new ApiError(401, 'unauthorized', 'Authentication required');
   });
 
   app.get('/healthz', async (c) => {
@@ -102,6 +116,10 @@ export function createApp(deps: AppDependencies = {}): Hono<AppContext> {
   });
 
   app.get('/openapi.json', (c) => c.json(openApiDocument));
+
+  app.get('/.well-known/*', (c) =>
+    c.json(errorBody('not_found', 'OAuth discovery is not configured on this deployment'), 404),
+  );
 
   app.route('/v1/auth', createAuthRoutes(deps));
   app.route('/v1/categories', createCategoryRoutes(deps));
@@ -114,6 +132,8 @@ export function createApp(deps: AppDependencies = {}): Hono<AppContext> {
   app.route('/v1/overview', createOverviewRoutes(deps));
   app.route('/v1/meta', createMetaRoutes(deps));
   app.route('/v1/search', createSearchRoutes(deps));
+  app.route('/v1/agent', createAgentRoutes(deps));
+  app.route('/mcp', createMcpRoutes(deps));
 
   app.notFound((c) =>
     c.json(

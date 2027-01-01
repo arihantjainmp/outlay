@@ -1,3 +1,4 @@
+import type { TokenScope } from './agent';
 import type { TransactionType } from './types';
 
 export interface UserRecord {
@@ -24,6 +25,7 @@ export interface ApiTokenRecord {
   userId: string;
   name: string;
   tokenPrefix: string;
+  scopes: TokenScope[];
   lastUsedAt: number | null;
   createdAt: number;
 }

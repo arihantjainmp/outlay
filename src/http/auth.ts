@@ -1,3 +1,16 @@
+import type { Context } from 'hono';
+import type { AppContext } from './types';
+import { ensureLegacyUser, findApiTokenAuth, findSessionUser } from '../db/users';
+import { hashToken } from '../domain/auth';
+import {
+  fullScopePrincipal,
+  hasScope,
+  requiredScopeForRequest,
+  type AuthPrincipal,
+} from '../domain/agent';
+import type { UserRecord } from '../domain/tracker';
+import { ApiError } from './errors';
+
 /**
  * Compares API keys in constant time by hashing both to a fixed length first,
  * so differing input lengths do not leak through timing.
@@ -13,4 +26,67 @@ export async function apiKeysMatch(provided: string, expected: string): Promise<
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
   return diff === 0;
+}
+
+export interface AuthenticatedPrincipal {
+  user: UserRecord;
+  auth: AuthPrincipal;
+}
+
+function bearerToken(c: Context<AppContext>): string | null {
+  const authorization = c.req.header('authorization');
+  if (authorization && authorization.slice(0, 7).toLowerCase() === 'bearer ') {
+    const token = authorization.slice(7).trim();
+    return token || null;
+  }
+  const header = c.req.header('x-api-key');
+  if (header && header.trim()) return header.trim();
+  return null;
+}
+
+/** Resolves the caller from session cookie/token, scoped API token, or legacy API key. */
+export async function authenticateRequest(
+  c: Context<AppContext>,
+  now: number,
+): Promise<AuthenticatedPrincipal> {
+  const token = bearerToken(c) ?? c.req.header('cookie')?.match(/(?:^|;\s*)outlay_session=([^;]+)/)?.[1] ?? null;
+  if (token) {
+    const tokenHash = await hashToken(decodeURIComponent(token));
+    const sessionUser = await findSessionUser(c.env.DB, tokenHash, now);
+    if (sessionUser) {
+      return { user: sessionUser, auth: fullScopePrincipal('session') };
+    }
+    const apiToken = await findApiTokenAuth(c.env.DB, tokenHash, now);
+    if (apiToken) {
+      return {
+        user: apiToken.user,
+        auth: {
+          interface: 'api-token',
+          tokenId: apiToken.tokenId,
+          tokenName: apiToken.tokenName,
+          scopes: apiToken.scopes,
+        },
+      };
+    }
+    const expected = c.env.API_KEY?.trim();
+    if (expected && (await apiKeysMatch(token, expected))) {
+      const legacy = await ensureLegacyUser(c.env.DB, now);
+      return { user: legacy, auth: fullScopePrincipal('legacy-api-key') };
+    }
+  }
+  throw new ApiError(401, 'unauthorized', 'Authentication required');
+}
+
+export function enforceApiScope(c: Context<AppContext>, path: string): void {
+  const auth = c.get('auth');
+  if (auth.interface !== 'api-token') return;
+  const required = requiredScopeForRequest(c.req.method, path);
+  if (!hasScope(auth.scopes, required)) {
+    throw new ApiError(
+      403,
+      'insufficient_scope',
+      `This API token is missing the "${required}" scope`,
+      { requiredScope: required, grantedScopes: auth.scopes },
+    );
+  }
 }

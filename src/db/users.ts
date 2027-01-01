@@ -1,3 +1,4 @@
+import { parseTokenScopes, serializeTokenScopes, type TokenScope } from '../domain/agent';
 import {
   DEFAULT_CATEGORIES,
   type ApiTokenRecord,
@@ -23,6 +24,7 @@ interface ApiTokenRow {
   user_id: string;
   name: string;
   token_prefix: string;
+  scopes: string;
   last_used_at: number | null;
   created_at: number;
 }
@@ -56,6 +58,7 @@ export function mapApiTokenRow(row: ApiTokenRow): ApiTokenRecord {
     userId: row.user_id,
     name: row.name,
     tokenPrefix: row.token_prefix,
+    scopes: parseTokenScopes(row.scopes),
     lastUsedAt: row.last_used_at,
     createdAt: row.created_at,
   };
@@ -226,14 +229,30 @@ export async function deleteSession(db: D1Database, tokenHash: string): Promise<
 
 export async function createApiToken(
   db: D1Database,
-  input: { id: string; userId: string; name: string; tokenPrefix: string; tokenHash: string; now: number },
+  input: {
+    id: string;
+    userId: string;
+    name: string;
+    tokenPrefix: string;
+    tokenHash: string;
+    scopes: readonly TokenScope[];
+    now: number;
+  },
 ): Promise<ApiTokenRecord> {
   await db
     .prepare(
-      `INSERT INTO api_tokens (id, user_id, name, token_prefix, token_hash, last_used_at, created_at)
-       VALUES (?, ?, ?, ?, ?, NULL, ?)`,
+      `INSERT INTO api_tokens (id, user_id, name, token_prefix, token_hash, scopes, last_used_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, NULL, ?)`,
     )
-    .bind(input.id, input.userId, input.name, input.tokenPrefix, input.tokenHash, input.now)
+    .bind(
+      input.id,
+      input.userId,
+      input.name,
+      input.tokenPrefix,
+      input.tokenHash,
+      serializeTokenScopes(input.scopes),
+      input.now,
+    )
     .run();
   const row = await db
     .prepare('SELECT * FROM api_tokens WHERE id = ?')
@@ -243,25 +262,38 @@ export async function createApiToken(
   return mapApiTokenRow(row);
 }
 
-export async function findApiTokenUser(
+export interface ApiTokenAuth {
+  user: UserRecord;
+  tokenId: string;
+  tokenName: string;
+  scopes: TokenScope[];
+}
+
+export async function findApiTokenAuth(
   db: D1Database,
   tokenHash: string,
   now: number,
-): Promise<UserRecord | null> {
+): Promise<ApiTokenAuth | null> {
   const row = await db
     .prepare(
-      `SELECT u.*, t.id AS token_id FROM api_tokens t
+      `SELECT u.*, t.id AS token_id, t.name AS token_name, t.scopes AS token_scopes
+       FROM api_tokens t
        JOIN users u ON u.id = t.user_id
        WHERE t.token_hash = ?`,
     )
     .bind(tokenHash)
-    .first<UserRow & { token_id: string }>();
+    .first<UserRow & { token_id: string; token_name: string; token_scopes: string }>();
   if (!row) return null;
   await db
     .prepare('UPDATE api_tokens SET last_used_at = ? WHERE id = ?')
     .bind(now, row.token_id)
     .run();
-  return mapUserRow(row);
+  return {
+    user: mapUserRow(row),
+    tokenId: row.token_id,
+    tokenName: row.token_name,
+    scopes: parseTokenScopes(row.token_scopes),
+  };
 }
 
 export async function listApiTokens(db: D1Database, userId: string): Promise<ApiTokenRecord[]> {

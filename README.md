@@ -4,8 +4,9 @@ API-first personal finance tracker on Cloudflare Workers: multi-user accounts, b
 
 - **Runtime**: Cloudflare Workers (TypeScript, [Hono](https://hono.dev))
 - **Storage**: Cloudflare D1 (SQLite) with versioned migrations
-- **Auth**: email/password accounts (PBKDF2-SHA256), HttpOnly session cookies, Bearer session tokens, and revocable API tokens
+- **Auth**: email/password accounts (PBKDF2-SHA256), HttpOnly session cookies, Bearer session tokens, and scoped revocable API tokens
 - **AI**: Workers AI System One models — [Clef-2](https://developers.cloudflare.com/workers-ai/models/clef-2/) for decision and classification, [Clairic](https://developers.cloudflare.com/workers-ai/models/clairic/) for extraction — plus a deterministic OTP guard and validation
+- **AI agents**: first-class remote MCP server at `/mcp` (Streamable HTTP, stateless), scoped API tokens, discovery via `/v1/meta` and `/llms.txt`, and agent audit log
 - **Dashboard**: zero-build static assets served by the same Worker at `/`
 
 ## Architecture
@@ -53,7 +54,8 @@ Open `http://127.0.0.1:8787/` after starting the Worker. Unauthenticated visits 
 - **Categories**: add, rename, delete custom categories; system `uncategorized` protected. Categories drive budgets, reports, and Clef classification.
 - **Reports**: month navigator (previous/next, calendar month/year picker with data-month indicators, This month), KPI cards with month-over-month comparison, spending vs budget trend (3/6/12 months), budget performance bars with unbudgeted spend, category and merchant breakdowns, daily spending calendar heatmap, budget alerts, unconverted foreign-currency notice.
 - **Recurring**: templates, Run due, Run now, Pause/Resume, Delete; daily cron also materializes due occurrences.
-- **Settings**: profile/display name, base currency, manual FX rates, API token create/list/revoke, sign out.
+-- **Agents**: create/revoke scoped API tokens, connected-agent overview with usage/status, MCP endpoint and handshake/tool test, OAuth discovery readiness test, and Agent activity audit log.
+- **Settings**: profile/display name, base currency, manual FX rates, sign out.
 - **Command palette** (`⌘K` / `Ctrl K`): global search across pages, actions, transactions, messages, and categories with keyboard navigation, plus a topbar search trigger.
 - **Ingest SMS** (`n` shortcut): submit SMS and optionally wait synchronously.
 
@@ -80,7 +82,7 @@ pnpm wrangler d1 migrations apply DB --remote
 pnpm deploy
 ```
 
-Authentication is per-user (email/password). `API_KEY` remains optional as a legacy single-owner credential mapped to a local owner account; users should create revocable API tokens in **Settings** for scripts, Shortcuts, and Tasker.
+Authentication is per-user (email/password). `API_KEY` remains optional as a legacy single-owner credential mapped to a local owner account; users should create revocable API tokens on the **Agents** page for scripts, Shortcuts, Tasker, and MCP agents.
 
 ### Configuration
 
@@ -101,10 +103,51 @@ Database and AI bindings are in `wrangler.jsonc` (`DB`, `AI`), plus a daily cron
 Base path `/v1`. JSON in/out, UTC ISO timestamps, envelope errors `{ "error": { "code", "message", "details"? } }`. Single resources `{ "data": ... }`; lists `{ "data": [...], "pagination"?: { "nextCursor": ... } }`.
 
 - **OpenAPI 3.1**: `GET /openapi.json` (public) documents every route and schema.
-- **Discovery**: `GET /v1/meta` returns API capabilities, configured AI models, limits, and caller summary.
+- **Discovery**: `GET /v1/meta` returns API capabilities, configured AI models, limits, caller summary, auth scopes, and MCP endpoint details. `GET /llms.txt` provides a plain-text guide for AI agents.
 - **Idempotency**: `POST /v1/transactions` accepts `Idempotency-Key` (1–200 chars). Repeating the same key and payload returns the existing transaction with `200` and `meta.duplicate: true`; reusing the key with a different payload returns `409 idempotency_conflict`. `POST /v1/messages` accepts `idempotencyKey` in the body.
 - **Pagination**: every collection endpoint supports `page` + `limit` (1–100, default 100) and returns `pagination: { page, limit, total, totalPages, hasNext, hasPrevious }`. Messages and transactions also retain cursor pagination (`cursor`), mutually exclusive with `page`.
 - Every environment-scoped resource is reachable through the API, including auth, categories, transactions, budgets/overrides, FX rates, recurring templates, reports, overview, and the SMS pipeline.
+
+### AI agents & MCP
+
+Outlay exposes two first-class agent surfaces over the same business logic:
+
+- **REST API** (`/v1/*`) — canonical API for deterministic clients and custom automations.
+- **Remote MCP server** (`/mcp`) — stateless Streamable HTTP JSON-RPC for MCP clients. Tools, resources, and prompts are filtered by the caller's token scopes. Legacy stateless clients and modern `2026-07-28` MCP clients are supported.
+
+Create a scoped token in **Agents → Create token**, or via `POST /v1/auth/tokens`:
+
+```json
+{ "name": "Claude Code", "scopes": ["read", "write"] }
+```
+
+Token scopes:
+
+| Scope | Grants |
+| --- | --- |
+| `read` | GET endpoints, MCP read tools, resources, prompts |
+| `write` | POST/PATCH/PUT operations and MCP write tools |
+| `delete` | DELETE endpoints and destructive MCP tools |
+| `admin` | Super-scope: profile update and API token management |
+
+Default new token scopes are `read` + `write`. REST scope failures return `403 insufficient_scope` with `{ requiredScope, grantedScopes }`.
+
+MCP authentication uses the same Bearer token (session Bearer tokens also work locally):
+
+```json
+{
+  "mcpServers": {
+    "outlay": {
+      "url": "https://<your-worker>/mcp",
+      "headers": { "Authorization": "Bearer outlay_..." }
+    }
+  }
+}
+```
+
+The MCP server exposes curated task-level tools (`get_overview`, `search`, `list_transactions`, `get_report_dashboard`, `list_budgets`, `ingest_sms`, `create_transaction`, `set_budget_override`, etc.), resources (`outlay://overview`, `outlay://reports/monthly/{month}`, `outlay://transactions/{id}`, …), and prompts (`monthly_spending_review`, `budget_checkup`, `sms_review`). See `GET /llms.txt` for the full catalog. Destructive tools require `delete` and are annotated `destructiveHint: true`; `create_transaction` supports `idempotencyKey`.
+
+Every MCP call and scoped-token write is recorded in `agent_audit_logs`. View connected agents in **Agents** (`GET /v1/agent/connections`) and recent activity in the **Agent activity** panel on the same page (`GET /v1/agent/activity`). The Agents page can also run a live MCP handshake/tools/resources/prompts test and check OAuth discovery endpoints. Sensitive SMS bodies, notes, and raw payloads are not stored in audit details.
 
 **Authentication**: all `/v1/*` routes except `/v1/auth/register`, `/v1/auth/login`, and `/v1/auth/logout` require one of:
 - `Authorization: Bearer <session-token>` (from login/register)
@@ -121,8 +164,8 @@ Base path `/v1`. JSON in/out, UTC ISO timestamps, envelope errors `{ "error": { 
 | `POST /v1/auth/logout` | Revoke current session and clear cookie |
 | `GET /v1/auth/me` | Current user (`id`, `email`, `displayName`, `baseCurrency`) |
 | `PATCH /v1/auth/me` | Update `displayName` and/or `baseCurrency` (ISO 4217) |
-| `GET /v1/auth/tokens` | List API tokens (prefix, name, createdAt, lastUsedAt; raw token never shown), paginated |
-| `POST /v1/auth/tokens` | `{ name }` → raw `outlay_...` token shown once |
+| `GET /v1/auth/tokens` | List API tokens (prefix, name, scopes, createdAt, lastUsedAt; raw token never shown), paginated |
+| `POST /v1/auth/tokens` | `{ name, scopes? }` → raw `outlay_...` token shown once; scopes default to `["read","write"]` |
 | `DELETE /v1/auth/tokens/:id` | Revoke token |
 
 ### Categories
@@ -225,7 +268,11 @@ The original SMS is preserved immutably; every attempt is stored in `pipeline_ru
 
 ### Other
 
-- `GET /v1/meta` — API discovery, capabilities, configured AI models, limits, and caller summary.
+- `GET /v1/meta` — API discovery, capabilities, configured AI models, limits, caller summary, scopes, and MCP details.
+- `GET /llms.txt` — plain-text agent guide covering REST, MCP tools/resources/prompts, scopes, and safety rules.
+- `POST /mcp` — remote MCP server (Streamable HTTP, stateless JSON-RPC).
+- `GET /v1/agent/connections` — scoped tokens/agents with connection status, scope, MCP/API usage, last tool.
+- `GET /v1/agent/activity` — paginated API/MCP agent audit log.
 - `GET /v1/overview` — user-scoped dashboard aggregates + current-month summary/alerts.
 - `GET /openapi.json` — OpenAPI 3.1 specification; public.
 - `GET /healthz` — DB connectivity check; public.
@@ -237,7 +284,8 @@ The original SMS is preserved immutably; every attempt is stored in `pipeline_ru
 | --- | --- |
 | `users` | Email, PBKDF2 password hash, display name, base currency |
 | `sessions` | Hashed session tokens, expiry, last seen |
-| `api_tokens` | User API tokens (hashed, prefix, last used) |
+| `api_tokens` | User API tokens (hashed, prefix, scopes, last used) |
+| `agent_audit_logs` | API-token and MCP activity audit trail (token, action, tool, status, duration) |
 | `transaction_idempotency` | Per-user `Idempotency-Key` → transaction replay records |
 | `categories` | Per-user categories (`slug` unique per user, system flag, source) |
 | `messages` | Raw SMS, per-user dedupe hash/idempotency, processing status/outcome |
@@ -254,4 +302,4 @@ pnpm typecheck
 pnpm test
 ```
 
-Test files: `domain`, `otp-guard`, `pipeline`, `api`, `tracker` (auth/multi-user isolation, categories, manual CRUD/search, budgets/overrides/FX/reports/alerts, recurring, SMS category classification), `overview`, `worker`.
+Test files: `domain`, `otp-guard`, `pipeline`, `api`, `tracker` (auth/multi-user isolation, categories, manual CRUD/search, budgets/overrides/FX/reports/alerts, recurring, SMS category classification), `overview`, `agent` (scoped tokens, MCP tools/resources/prompts, audit), `worker`.
