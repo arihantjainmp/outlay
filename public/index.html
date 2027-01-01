@@ -806,8 +806,16 @@
             <input id="ingest-timestamp" name="timestamp" type="datetime-local" required>
           </label>
           <label class="field">
-            <span>Location <em>optional</em></span>
-            <input id="ingest-location" name="location" maxlength="256" placeholder="San Francisco, CA" autocomplete="off">
+            <span>Location label <em>optional</em></span>
+            <input id="ingest-location" name="location" maxlength="256" placeholder="Whole Foods, Bengaluru" autocomplete="off">
+          </label>
+          <label class="field">
+            <span>Latitude <em>optional</em></span>
+            <input id="ingest-latitude" name="latitude" inputmode="decimal" maxlength="32" placeholder="12.9716" autocomplete="off">
+          </label>
+          <label class="field">
+            <span>Longitude <em>optional</em></span>
+            <input id="ingest-longitude" name="longitude" inputmode="decimal" maxlength="32" placeholder="77.5946" autocomplete="off">
           </label>
           <label class="field">
             <span>Currency <em>optional</em></span>
@@ -818,6 +826,11 @@
             <input id="ingest-idempotency" name="idempotencyKey" maxlength="200" placeholder="gateway-message-id" autocomplete="off">
           </label>
         </div>
+        <div class="location-tools">
+          <button id="ingest-geolocate" class="btn btn-sm" type="button">Use my location</button>
+          <span class="muted small">Optional coordinates — iPhone Shortcuts can send these from Get Details of Locations.</span>
+        </div>
+        <div id="ingest-map" class="location-map-wrap" hidden></div>
         <label class="checkbox">
           <input id="ingest-sync" name="sync" type="checkbox">
           <span>Wait for processing before returning (sync)</span>

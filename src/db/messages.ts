@@ -1,4 +1,5 @@
-import type { MessageOutcome, MessageRecord, MessageStatus } from '../domain/types';
+import { parseStoredLocationDetails } from '../domain/location';
+import type { MessageLocationDetails, MessageOutcome, MessageRecord, MessageStatus } from '../domain/types';
 
 interface MessageRow {
   id: string;
@@ -7,6 +8,7 @@ interface MessageRow {
   body: string;
   received_at: number;
   location: string | null;
+  location_details: string | null;
   metadata: string | null;
   content_hash: string;
   idempotency_key: string | null;
@@ -31,6 +33,14 @@ function mapMessageRow(row: MessageRow): MessageRecord {
       metadata = null;
     }
   }
+  let locationDetails: MessageLocationDetails | null = null;
+  if (row.location_details) {
+    try {
+      locationDetails = parseStoredLocationDetails(JSON.parse(row.location_details));
+    } catch {
+      locationDetails = null;
+    }
+  }
   return {
     id: row.id,
     userId: row.user_id,
@@ -38,6 +48,7 @@ function mapMessageRow(row: MessageRow): MessageRecord {
     body: row.body,
     receivedAt: row.received_at,
     location: row.location,
+    locationDetails,
     metadata,
     contentHash: row.content_hash,
     idempotencyKey: row.idempotency_key,
@@ -58,6 +69,7 @@ export interface NewMessage {
   body: string;
   receivedAt: number;
   location: string | null;
+  locationDetails: MessageLocationDetails | null;
   metadata: Record<string, unknown> | null;
   contentHash: string;
   idempotencyKey: string | null;
@@ -68,8 +80,8 @@ export async function insertMessage(db: D1Database, message: NewMessage): Promis
   await db
     .prepare(
       `INSERT INTO messages
-        (id, user_id, sender, body, received_at, location, metadata, content_hash, idempotency_key, status, outcome, attempts, last_error, created_at, updated_at, processed_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', NULL, 0, NULL, ?, ?, NULL)`,
+        (id, user_id, sender, body, received_at, location, location_details, metadata, content_hash, idempotency_key, status, outcome, attempts, last_error, created_at, updated_at, processed_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', NULL, 0, NULL, ?, ?, NULL)`,
     )
     .bind(
       message.id,
@@ -78,6 +90,7 @@ export async function insertMessage(db: D1Database, message: NewMessage): Promis
       message.body,
       message.receivedAt,
       message.location,
+      message.locationDetails === null ? null : JSON.stringify(message.locationDetails),
       message.metadata === null ? null : JSON.stringify(message.metadata),
       message.contentHash,
       message.idempotencyKey,

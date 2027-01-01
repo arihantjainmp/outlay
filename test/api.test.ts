@@ -118,6 +118,64 @@ describe('Phase 1 API', () => {
     expect(txDetail.res.status).toBe(200);
     expect(txDetail.json.data.sourceMessage?.body).toBe(TRANSACTION_SMS.body);
     expect(txDetail.json.data.sourceMessage?.metadata).toEqual({ location: 'San Francisco, CA' });
+    expect(txDetail.json.data.sourceMessage?.locationDetails).toBeNull();
+  });
+
+  it('stores structured iOS Shortcuts location details and exposes them on messages', async () => {
+    const ai = createFakeAi(defaultStages());
+    const app = createApp({ ai, now: makeClock(), sleep: noSleep });
+    const env = makeEnv();
+    const label = 'Whole Foods, 12 MG Road, Bengaluru, Karnataka, 560001, India';
+
+    const created = await api<Envelope<MessageDetailDto>>(app, env, 'POST', '/v1/messages?sync=true', {
+      body: {
+        sender: 'iPhone Shortcut',
+        body: TRANSACTION_SMS.body,
+        timestamp: '2026-12-30T18:22:00Z',
+        location: {
+          latitude: '12.9716',
+          longitude: '77.5946',
+          altitude: '920',
+          name: 'Whole Foods',
+          street: '12 MG Road',
+          city: 'Bengaluru',
+          state: 'Karnataka',
+          postalCode: '560001',
+          country: 'India',
+        },
+      },
+    });
+    expect(created.res.status).toBe(201);
+    expect(created.json.data.location).toBe(label);
+    expect(created.json.data.locationDetails).toEqual({
+      latitude: 12.9716,
+      longitude: 77.5946,
+      altitude: 920,
+      name: 'Whole Foods',
+      street: '12 MG Road',
+      city: 'Bengaluru',
+      state: 'Karnataka',
+      postalCode: '560001',
+      country: 'India',
+    });
+    expect(created.json.data.metadata).toBeNull();
+    const extractionCall = ai.calls.find((call) => call.kind === 'extract');
+    expect(extractionCall?.state).toContain(`Location: ${label}`);
+
+    const fetched = await api<Envelope<MessageDetailDto>>(app, env, 'GET', `/v1/messages/${created.json.data.id}`);
+    expect(fetched.json.data.locationDetails?.latitude).toBe(12.9716);
+    expect(fetched.json.data.locationDetails?.longitude).toBe(77.5946);
+
+    const labelOnly = await api<Envelope<MessageDetailDto>>(app, env, 'POST', '/v1/messages?sync=true', {
+      body: {
+        ...TRANSACTION_SMS,
+        timestamp: '2026-12-30T18:23:00Z',
+        location: 'San Francisco, CA',
+      },
+    });
+    expect(labelOnly.res.status).toBe(201);
+    expect(labelOnly.json.data.location).toBe('San Francisco, CA');
+    expect(labelOnly.json.data.locationDetails).toBeNull();
   });
 
   it('deduplicates identical content and idempotency keys without reprocessing', async () => {
@@ -794,6 +852,18 @@ describe('Phase 1 API', () => {
       body: { ...TRANSACTION_SMS, metadata: { location: 42 } },
     });
     expect(badLocation.res.status).toBe(400);
+
+    const badCoordinates = await api<Envelope<never>>(app, env, 'POST', '/v1/messages', {
+      body: { ...TRANSACTION_SMS, location: { latitude: 91, longitude: 77 } },
+    });
+    expect(badCoordinates.res.status).toBe(400);
+    const coordinateDetails = badCoordinates.json.error?.details as Array<{ path: string }>;
+    expect(coordinateDetails.some((detail) => detail.path === 'location' || detail.path.startsWith('location.'))).toBe(true);
+
+    const missingLongitude = await api<Envelope<never>>(app, env, 'POST', '/v1/messages', {
+      body: { ...TRANSACTION_SMS, location: { latitude: 12.97 } },
+    });
+    expect(missingLongitude.res.status).toBe(400);
 
     const badJsonRes = await app.request(
       'https://api.test/v1/messages',

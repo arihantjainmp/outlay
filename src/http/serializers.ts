@@ -14,6 +14,7 @@ export function serializeMessage(message: MessageRecord) {
     body: message.body,
     receivedAt: iso(message.receivedAt),
     location: message.location,
+    locationDetails: message.locationDetails,
     metadata: message.metadata,
     status: message.status,
     outcome: message.outcome,

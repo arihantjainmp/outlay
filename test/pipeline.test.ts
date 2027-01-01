@@ -21,6 +21,7 @@ function makeMessage(overrides: Partial<MessageRecord> = {}): MessageRecord {
     body: 'Your card ending 1234 was charged $45.60 at Whole Foods on 2026-12-29.',
     receivedAt: Date.parse('2026-12-30T18:22:00Z'),
     location: null,
+    locationDetails: null,
     metadata: null,
     contentHash: 'hash',
     idempotencyKey: null,

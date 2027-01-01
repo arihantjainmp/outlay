@@ -60,7 +60,7 @@ test/                      Domain, OTP, pipeline, API, tracker, overview, worker
 Open `http://127.0.0.1:8787/` after starting the Worker. Unauthenticated visits redirect to the dedicated `/login` page; `/signup` creates a new account. Sidebar navigation is grouped into collapsible Vercel-style sections (Insights, Spending, Automation, Account) with persisted open/closed state.
 
 - **Overview**: monthly spending/budget remaining strip, message/transaction/review cards, recent activity.
-- **Messages**: raw SMS status, filters (status, outcome, received date range, sender, text search), page-number pagination with 10/25/50/100 page-size selector and result totals, detail drawer with original SMS, extracted transaction, stage traces/models/durations, and reprocess.
+- **Messages**: raw SMS status, location label/coordinates with a small OpenStreetMap preview, filters (status, outcome, received date range, sender, text search), page-number pagination with 10/25/50/100 page-size selector and result totals, detail drawer with original SMS, extracted transaction, stage traces/models/durations, and reprocess.
 - **Transactions**: filters (status, type, currency, category, source, search, date range), manual **Add transaction**, detail drawer, edit (including type, notes, tags), delete.
 - **Budgets**: month picker, budget summary, alerts, progress bars, add/edit/delete, per-month override.
 - **Categories**: add, rename, delete custom categories; system `uncategorized` protected. Categories drive budgets, reports, and Clef classification.
@@ -69,7 +69,7 @@ Open `http://127.0.0.1:8787/` after starting the Worker. Unauthenticated visits 
 -- **Agents**: create/revoke scoped API tokens, connected-agent overview with usage/status, MCP endpoint and handshake/tool test, OAuth discovery readiness test, and Agent activity audit log.
 - **Settings**: profile/display name, base currency, manual FX rates, sign out.
 - **Command palette** (`⌘K` / `Ctrl K`): global search across pages, actions, transactions, messages, and categories with keyboard navigation, plus a topbar search trigger.
-- **Ingest SMS** (`n` shortcut): submit SMS and optionally wait synchronously.
+- **Ingest SMS** (`n` shortcut): submit SMS with optional label/coordinates (or “Use my location”), preview the location on a small map, and optionally wait synchronously.
 
 ## Getting started
 
@@ -276,7 +276,7 @@ Occurrences are deduplicated by `(recurring_id, scheduled_for)`; the Worker's da
 
 | Route | Purpose |
 | --- | --- |
-| `POST /v1/messages` | Submit SMS `{ sender, body, timestamp, metadata?, idempotencyKey? }`; async `202` or `?sync=true` `201`; duplicates return `200` |
+| `POST /v1/messages` | Submit SMS `{ sender, body, timestamp, location?, metadata?, idempotencyKey? }`; `location` can be a label string or `{ latitude, longitude, altitude?, name?, street?, city?, state?, postalCode?, country?, label? }`; async `202` or `?sync=true` `201`; duplicates return `200` |
 | `GET /v1/messages` | Filter by `status`, `outcome`, `sender` (substring), `q` (sender/body/location), `from`, `to` (received date/datetime); cursor pagination (`cursor`) or page-number pagination (`page` + `limit`, mutually exclusive). Pagination includes `nextCursor`, `total`, `limit`, and for page mode `page`, `totalPages`, `hasNext`, `hasPrevious` |
 | `GET /v1/messages/:id` | Raw SMS + current transaction + latest run |
 | `GET /v1/messages/:id/runs` | All processing attempts and stage traces |
@@ -290,6 +290,33 @@ Pipeline:
 4. **Validation** (`src/domain/validation.ts`) — deterministic amount/currency/date/direction/category checks, confidence weighting/penalties, status `accepted | needs_review | rejected`.
 
 The original SMS is preserved immutably; every attempt is stored in `pipeline_runs` with model ids, stage traces, results, durations, and errors.
+
+#### iPhone Shortcut location payload
+
+The Shortcuts **Get Current Location** action produces a Location value. Add **Get Details of Locations** to extract `Latitude`, `Longitude`, `Altitude`, `Name`, `Street`, `City`, `State`, `ZIP Code`, and `Country`; Shortcuts commonly exposes latitude/longitude as text, so Outlay accepts both numbers and numeric strings.
+
+Send them in the `location` field of `POST /v1/messages`:
+
+```json
+{
+  "sender": "+15551234567",
+  "body": "Your card ending 1234 was charged $45.60 at Whole Foods on 2026-12-29.",
+  "timestamp": "2026-12-30T18:22:00Z",
+  "location": {
+    "latitude": "12.9716",
+    "longitude": "77.5946",
+    "altitude": 920,
+    "name": "Whole Foods",
+    "street": "12 MG Road",
+    "city": "Bengaluru",
+    "state": "Karnataka",
+    "postalCode": "560001",
+    "country": "India"
+  }
+}
+```
+
+The API derives a readable label (`Whole Foods, 12 MG Road, Bengaluru, Karnataka, 560001, India`) when `label` is omitted and returns the structured fields as `locationDetails`. In the Shortcut, create a Dictionary with those keys (or a JSON Text body) and pass it as the request body; `Get Contents of URL` with `Method: POST`, `Content-Type: application/json`, and `Authorization: Bearer <token>` sends it. A plain `location: "San Francisco, CA"` string and the legacy `metadata.location` string still work.
 
 ### Other
 

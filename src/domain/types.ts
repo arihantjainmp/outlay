@@ -23,6 +23,19 @@ export type Direction = 'debit' | 'credit';
 export const STAGE_NAMES = ['decision', 'classification', 'extraction'] as const;
 export type StageName = (typeof STAGE_NAMES)[number];
 
+/** Structured coordinates and address details supplied with an SMS. */
+export interface MessageLocationDetails {
+  latitude: number;
+  longitude: number;
+  altitude?: number;
+  name?: string;
+  street?: string;
+  city?: string;
+  state?: string;
+  postalCode?: string;
+  country?: string;
+}
+
 export interface MessageRecord {
   id: string;
   userId: string;
@@ -30,7 +43,10 @@ export interface MessageRecord {
   body: string;
   /** Epoch milliseconds. */
   receivedAt: number;
+  /** Human-readable location label, or null when no location was supplied. */
   location: string | null;
+  /** Structured coordinates/address, or null for a label-only location. */
+  locationDetails: MessageLocationDetails | null;
   metadata: Record<string, unknown> | null;
   contentHash: string;
   idempotencyKey: string | null;

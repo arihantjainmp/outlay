@@ -216,6 +216,89 @@ function formatTransactionDate(iso) {
   return midnightUtc ? dateOnlyUtc.format(date) : `${dateTimeUtc.format(date)} UTC`;
 }
 
+function parseCoordinateValue(raw, min, max) {
+  const text = String(raw ?? '').trim();
+  if (!text || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(text)) return null;
+  const value = Number(text);
+  return Number.isFinite(value) && value >= min && value <= max ? value : null;
+}
+
+function hasLocationCoordinates(details) {
+  return Boolean(
+    details &&
+      typeof details.latitude === 'number' &&
+      Number.isFinite(details.latitude) &&
+      details.latitude >= -90 &&
+      details.latitude <= 90 &&
+      typeof details.longitude === 'number' &&
+      Number.isFinite(details.longitude) &&
+      details.longitude >= -180 &&
+      details.longitude <= 180,
+  );
+}
+
+function formatCoordinate(value) {
+  const fixed = value.toFixed(6).replace(/0+$/, '').replace(/\.$/, '');
+  return fixed === '-0' ? '0' : fixed;
+}
+
+function formatLocationCoordinates(details) {
+  const parts = [`${formatCoordinate(details.latitude)}, ${formatCoordinate(details.longitude)}`];
+  if (typeof details.altitude === 'number' && Number.isFinite(details.altitude)) {
+    parts.push(`${formatCoordinate(details.altitude)} m`);
+  }
+  return parts.join(' · ');
+}
+
+function osmEmbedUrl(latitude, longitude) {
+  const deltaLat = 0.0035;
+  const deltaLng = 0.0055;
+  const bbox = [longitude - deltaLng, latitude - deltaLat, longitude + deltaLng, latitude + deltaLat]
+    .map((value) => value.toFixed(6))
+    .join(',');
+  return `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik&marker=${encodeURIComponent(`${latitude},${longitude}`)}`;
+}
+
+function osmMapUrl(latitude, longitude) {
+  return `https://www.openstreetmap.org/?mlat=${latitude}&mlon=${longitude}#map=16/${latitude}/${longitude}`;
+}
+
+function renderLocationCard(label, details) {
+  if (!hasLocationCoordinates(details)) return null;
+  const title = label && label !== '—' ? label : formatLocationCoordinates(details);
+  return h(
+    'div',
+    { class: 'location-card' },
+    h(
+      'div',
+      { class: 'location-card-head' },
+      h(
+        'div',
+        { class: 'location-card-info' },
+        h('div', { class: 'location-card-label' }, title),
+        h('div', { class: 'location-card-coords mono' }, formatLocationCoordinates(details)),
+      ),
+      h(
+        'a',
+        {
+          class: 'link-btn location-link',
+          href: osmMapUrl(details.latitude, details.longitude),
+          target: '_blank',
+          rel: 'noreferrer',
+        },
+        'Open map ↗',
+      ),
+    ),
+    h('iframe', {
+      class: 'location-map-frame',
+      src: osmEmbedUrl(details.latitude, details.longitude),
+      title: `Map of ${title}`,
+      loading: 'lazy',
+      referrerpolicy: 'no-referrer',
+    }),
+  );
+}
+
 function pill(text, tone = 'neutral', pulse = false) {
   return h('span', { class: `pill pill-${tone}${pulse ? ' pill-pulse' : ''}` }, text);
 }
@@ -980,6 +1063,7 @@ function renderMessageDetail(detail, runs) {
         ['Processed', detail.processedAt ? formatFull(detail.processedAt) : '—'],
         ['Metadata', detail.metadata ? h('span', { class: 'mono small' }, JSON.stringify(detail.metadata)) : '—'],
       ]),
+      renderLocationCard(detail.location, detail.locationDetails),
     ),
   );
 
@@ -1145,6 +1229,7 @@ function renderTransactionDetail(transaction) {
           ['Location', source.location ?? '—'],
           ['Message ID', h('span', { class: 'mono small' }, source.id)],
         ]),
+        renderLocationCard(source.location, source.locationDetails),
       ),
     );
   } else {
@@ -1749,9 +1834,68 @@ function setDefaultTimestamp() {
   input.value = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
 }
 
+let ingestMapTimer = null;
+
+function updateIngestLocationPreview() {
+  const container = $('ingest-map');
+  if (!container) return;
+  const latitude = parseCoordinateValue($('ingest-latitude').value, -90, 90);
+  const longitude = parseCoordinateValue($('ingest-longitude').value, -180, 180);
+  if (latitude === null || longitude === null) {
+    container.hidden = true;
+    container.replaceChildren();
+    return;
+  }
+  const label = $('ingest-location').value.trim();
+  const card = renderLocationCard(label, { latitude, longitude });
+  if (!card) {
+    container.hidden = true;
+    container.replaceChildren();
+    return;
+  }
+  container.hidden = false;
+  container.replaceChildren(card);
+}
+
+function scheduleIngestLocationPreview() {
+  clearTimeout(ingestMapTimer);
+  ingestMapTimer = setTimeout(updateIngestLocationPreview, 250);
+}
+
+function locateForIngest() {
+  const button = $('ingest-geolocate');
+  const errorBox = $('ingest-error');
+  if (!navigator.geolocation) {
+    errorBox.textContent = 'Geolocation is not available in this browser.';
+    errorBox.hidden = false;
+    return;
+  }
+  const originalLabel = button.textContent;
+  button.disabled = true;
+  button.textContent = 'Locating…';
+  errorBox.hidden = true;
+  navigator.geolocation.getCurrentPosition(
+    (position) => {
+      $('ingest-latitude').value = position.coords.latitude.toFixed(6);
+      $('ingest-longitude').value = position.coords.longitude.toFixed(6);
+      updateIngestLocationPreview();
+      button.disabled = false;
+      button.textContent = originalLabel;
+    },
+    (error) => {
+      errorBox.textContent = `Could not get your location: ${error.message || 'permission denied'}. You can enter it manually.`;
+      errorBox.hidden = false;
+      button.disabled = false;
+      button.textContent = originalLabel;
+    },
+    { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
+  );
+}
+
 function openIngestDialog() {
   $('ingest-error').hidden = true;
   setDefaultTimestamp();
+  updateIngestLocationPreview();
   $('ingest-dialog').showModal();
   $('ingest-sender').focus();
 }
@@ -1776,9 +1920,22 @@ async function submitIngest(event) {
     body: $('ingest-body').value,
     timestamp: parsedTime.toISOString(),
   };
+  const locationLabel = $('ingest-location').value.trim();
+  const latitudeRaw = $('ingest-latitude').value.trim();
+  const longitudeRaw = $('ingest-longitude').value.trim();
+  if (latitudeRaw || longitudeRaw) {
+    const latitude = parseCoordinateValue(latitudeRaw, -90, 90);
+    const longitude = parseCoordinateValue(longitudeRaw, -180, 180);
+    if (latitude === null || longitude === null) {
+      errorBox.textContent = 'Enter both latitude (-90 to 90) and longitude (-180 to 180), or leave both blank.';
+      errorBox.hidden = false;
+      return;
+    }
+    payload.location = { latitude, longitude, ...(locationLabel ? { label: locationLabel } : {}) };
+  } else if (locationLabel) {
+    payload.location = locationLabel;
+  }
   const metadata = {};
-  const location = $('ingest-location').value.trim();
-  if (location) metadata.location = location;
   const currency = $('ingest-currency').value.trim().toUpperCase();
   if (currency) metadata.currency = currency;
   if (Object.keys(metadata).length > 0) payload.metadata = metadata;
@@ -1796,6 +1953,7 @@ async function submitIngest(event) {
     const duplicate = result.meta?.duplicate === true;
     $('ingest-dialog').close();
     form.reset();
+    updateIngestLocationPreview();
     showTab('messages');
     toast(duplicate ? 'Duplicate found — showing existing message' : sync ? 'Message processed' : 'Message queued for processing');
     await openMessage(result.data.id);
@@ -3851,8 +4009,13 @@ function wireEvents() {
 
   $('ingest-btn').addEventListener('click', openIngestDialog);
   $('ingest-form').addEventListener('submit', submitIngest);
+  $('ingest-geolocate').addEventListener('click', locateForIngest);
+  for (const id of ['ingest-latitude', 'ingest-longitude']) {
+    $(id).addEventListener('input', scheduleIngestLocationPreview);
+  }
   $('ingest-dialog').addEventListener('close', () => {
     $('ingest-error').hidden = true;
+    clearTimeout(ingestMapTimer);
   });
 
   $('transaction-edit-form').addEventListener('submit', submitEditTransaction);

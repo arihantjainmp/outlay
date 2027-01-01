@@ -11,6 +11,7 @@ import { listRunsForMessage } from '../db/pipeline-runs';
 import { resolveProcessorDeps, type AppDependencies } from '../deps';
 import { parseFilterTime, parseTimestampInput } from '../domain/dates';
 import { sha256Hex } from '../domain/hash';
+import { locationInputSchema, normalizeLocationInput } from '../domain/location';
 import { MESSAGE_OUTCOMES, MESSAGE_STATUSES, type MessageRecord } from '../domain/types';
 import { ApiError } from '../http/errors';
 import { decodeCursor, encodeCursor } from '../http/pagination';
@@ -35,6 +36,7 @@ const submitMessageSchema = z.strictObject({
       (value) => parseTimestampInput(value) !== null,
       'timestamp must be an ISO 8601 string or epoch milliseconds between 2000 and 2100',
     ),
+  location: locationInputSchema.optional(),
   metadata: z
     .record(z.string(), z.unknown())
     .refine(
@@ -136,8 +138,12 @@ export function createMessageRoutes(deps: AppDependencies): Hono<AppContext> {
     if (existing) return respondDuplicate(c, existing, contentHash);
 
     const metadata = input.metadata ?? null;
-    const rawLocation = metadata?.location;
-    const location = typeof rawLocation === 'string' && rawLocation.trim() ? rawLocation.trim() : null;
+    const normalizedLocation = input.location === undefined ? null : normalizeLocationInput(input.location);
+    const rawMetadataLocation = metadata?.location;
+    const metadataLocation =
+      typeof rawMetadataLocation === 'string' && rawMetadataLocation.trim() ? rawMetadataLocation.trim() : null;
+    const location = normalizedLocation?.label ?? metadataLocation;
+    const locationDetails = normalizedLocation?.details ?? null;
 
     try {
       await insertMessage(db, {
@@ -147,6 +153,7 @@ export function createMessageRoutes(deps: AppDependencies): Hono<AppContext> {
         body: input.body,
         receivedAt,
         location,
+        locationDetails,
         metadata,
         contentHash,
         idempotencyKey,

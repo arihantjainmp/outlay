@@ -534,6 +534,10 @@ const TOOL_SPECS: ToolSpec[] = [
       sender: z.string().min(1).max(200),
       body: z.string().min(1).max(4096),
       timestamp: z.union([z.string(), z.number()]),
+      location: z
+        .union([z.string(), z.record(z.string(), z.unknown())])
+        .optional()
+        .describe('Location label or structured { latitude, longitude, altitude?, name?, street?, city?, state?, postalCode?, country? }'),
       metadata: z.record(z.string(), z.unknown()).optional(),
       idempotencyKey: z.string().min(1).max(200).optional(),
       sync: z.boolean().optional().describe('Wait for processing and return the detail (default true)'),

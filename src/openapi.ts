@@ -807,6 +807,7 @@ export const openApiDocument = {
                   sender: string(),
                   body: string(),
                   timestamp: { oneOf: [{ type: 'string' }, { type: 'number' }] },
+                  location: ref('LocationInput'),
                   metadata: { type: 'object', additionalProperties: true },
                   idempotencyKey: string(),
                 },
@@ -1401,6 +1402,45 @@ export const openApiDocument = {
         type: 'object',
         properties: { toMonth: string(), months: integer, baseCurrency: string() },
       },
+      LocationInput: {
+        oneOf: [
+          string(),
+          {
+            type: 'object',
+            required: ['latitude', 'longitude'],
+            additionalProperties: false,
+            properties: {
+              latitude: { oneOf: [{ type: 'number' }, { type: 'string' }], description: 'Decimal degrees, -90 to 90' },
+              longitude: { oneOf: [{ type: 'number' }, { type: 'string' }], description: 'Decimal degrees, -180 to 180' },
+              altitude: { oneOf: [{ type: 'number' }, { type: 'string' }, { type: 'null' }], description: 'Metres' },
+              name: nullableString(),
+              street: nullableString(),
+              city: nullableString(),
+              state: nullableString(),
+              postalCode: nullableString(),
+              country: nullableString(),
+              label: nullableString(),
+            },
+          },
+        ],
+        description:
+          'A location label or structured location details. Structured latitude/longitude may be numbers or numeric strings, matching iOS Shortcuts Get Details of Locations output.',
+      },
+      MessageLocation: {
+        type: 'object',
+        required: ['latitude', 'longitude'],
+        properties: {
+          latitude: { type: 'number' },
+          longitude: { type: 'number' },
+          altitude: { type: 'number' },
+          name: string(),
+          street: string(),
+          city: string(),
+          state: string(),
+          postalCode: string(),
+          country: string(),
+        },
+      },
       Message: {
         type: 'object',
         properties: {
@@ -1409,6 +1449,7 @@ export const openApiDocument = {
           body: string(),
           receivedAt: string('date-time'),
           location: nullableString(),
+          locationDetails: nullableRef('MessageLocation'),
           metadata: { type: ['object', 'null'], additionalProperties: true },
           status: { type: 'string', enum: ['pending', 'processing', 'completed', 'failed'] },
           outcome: { type: ['string', 'null'] },

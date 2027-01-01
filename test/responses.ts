@@ -1,11 +1,24 @@
 /** Response shapes asserted by API tests (mirror src/http/serializers.ts). */
 
+export interface LocationDetailsDto {
+  latitude: number;
+  longitude: number;
+  altitude?: number;
+  name?: string;
+  street?: string;
+  city?: string;
+  state?: string;
+  postalCode?: string;
+  country?: string;
+}
+
 export interface MessageDto {
   id: string;
   sender: string;
   body: string;
   receivedAt: string;
   location: string | null;
+  locationDetails: LocationDetailsDto | null;
   metadata: Record<string, unknown> | null;
   status: string;
   outcome: string | null;
