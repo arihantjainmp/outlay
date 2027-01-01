@@ -9,6 +9,18 @@ Outlay is an open-source, API-first personal expense tracker on Cloudflare Worke
 - **AI agents**: first-class remote MCP server at `/mcp` (Streamable HTTP, stateless), scoped API tokens, discovery via `/v1/meta` and `/llms.txt`, and agent audit log
 - **Dashboard**: zero-build static assets served by the same Worker at `/`
 
+## Screenshots
+
+![Outlay overview dashboard](docs/screenshots/overview.png)
+
+| Reports | Agents |
+| --- | --- |
+| ![Outlay reports dashboard](docs/screenshots/reports.png) | ![Outlay Agents page with MCP testing](docs/screenshots/agents.png) |
+
+| Budgets | Messages |
+| --- | --- |
+| ![Outlay budgets page](docs/screenshots/budgets.png) | ![Outlay SMS messages page](docs/screenshots/messages.png) |
+
 ## Architecture
 
 ```mermaid
