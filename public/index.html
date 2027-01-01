@@ -123,6 +123,14 @@
               </svg>
               Settings
             </a>
+            <a class="nav-item" href="#/help" data-tab="help">
+              <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="8" cy="8" r="6"></circle>
+                <path d="M6.2 6.3a1.8 1.8 0 1 1 2.8 1.5c-.7.5-1 .9-1 1.7"></path>
+                <circle cx="8" cy="11.6" r=".6" fill="currentColor" stroke="none"></circle>
+              </svg>
+              Help
+            </a>
           </div>
         </div>
       </nav>
@@ -722,6 +730,69 @@
             <div id="fx-pager" class="pager" role="group" aria-label="FX rate pagination" hidden></div>
           </div>
         </section>
+      </section>
+
+      <section class="view" data-view="help" aria-labelledby="help-heading" hidden>
+        <div class="view-head">
+          <div>
+            <p class="eyebrow">Resources</p>
+            <h2 id="help-heading">Help</h2>
+            <p class="muted">REST API quickstart, authentication, and iPhone Shortcut setup.</p>
+          </div>
+          <div class="filters" role="group" aria-label="Help resources">
+            <a class="btn" href="/openapi.json" target="_blank" rel="noreferrer">OpenAPI</a>
+            <a class="btn" href="/llms.txt" target="_blank" rel="noreferrer">Agent guide</a>
+          </div>
+        </div>
+
+        <div class="help-grid">
+          <section class="panel help-panel" aria-labelledby="help-api-title">
+            <div class="panel-head">
+              <h3 id="help-api-title">REST API quickstart</h3>
+              <button id="help-copy-curl" class="btn btn-sm" type="button">Copy example</button>
+            </div>
+            <div class="help-body">
+              <p class="muted small">Every dashboard feature is available under <code>/v1</code>. Create a scoped token on the Agents page and send it with <code>Authorization: Bearer outlay_…</code>.</p>
+              <dl class="help-facts">
+                <div><dt>Base URL</dt><dd><code id="help-base-url">/</code></dd></div>
+                <div><dt>MCP endpoint</dt><dd><code id="help-mcp-url">/mcp</code></dd></div>
+                <div><dt>Token creation</dt><dd><button id="help-open-agents" class="link-btn" type="button">Agents → Create token</button></dd></div>
+              </dl>
+              <pre class="help-code" id="help-curl"></pre>
+              <div class="help-endpoints">
+                <div><span class="help-method">POST</span><code>/v1/messages</code><span class="muted small">Ingest SMS, metadata, and location</span></div>
+                <div><span class="help-method">GET</span><code>/v1/messages</code><span class="muted small">List messages and processing status</span></div>
+                <div><span class="help-method">GET</span><code>/v1/transactions</code><span class="muted small">Filter and paginate expenses</span></div>
+                <div><span class="help-method">GET</span><code>/v1/budgets?month=YYYY-MM</code><span class="muted small">Budget limits, spend, alerts</span></div>
+                <div><span class="help-method">GET</span><code>/v1/reports/dashboard</code><span class="muted small">Report data for charts</span></div>
+                <div><span class="help-method">GET</span><code>/v1/search?q=…</code><span class="muted small">Search transactions, messages, categories</span></div>
+              </div>
+              <p class="muted small">Full schemas: <a class="link-btn" href="/openapi.json" target="_blank" rel="noreferrer">OpenAPI 3.1</a> · <a class="link-btn" href="/llms.txt" target="_blank" rel="noreferrer">Agent guide</a>. Token scopes are <code>read</code>, <code>write</code>, <code>delete</code>, and <code>admin</code>.</p>
+            </div>
+          </section>
+
+          <section class="panel help-panel" aria-labelledby="help-shortcut-title">
+            <div class="panel-head">
+              <h3 id="help-shortcut-title">iPhone Shortcut</h3>
+              <span class="pill pill-neutral">.shortcut</span>
+            </div>
+            <div class="help-body">
+              <p class="muted small">Signed Shortcut template preconfigured for this Outlay deployment. It posts the incoming SMS, timestamp, and current location to <code>/v1/messages</code>.</p>
+              <div class="shortcut-download">
+                <a id="help-shortcut-download" class="btn btn-primary" href="/shortcuts/outlay-sms.shortcut" download="Outlay SMS.shortcut">Download Outlay SMS.shortcut</a>
+                <span class="muted small">iOS 15+ · Apple-signed · API token entered at import</span>
+              </div>
+              <p id="help-shortcut-origin-warning" class="muted small" hidden></p>
+              <ol class="help-steps">
+                <li>Create an API token on <button id="help-open-agents-2" class="link-btn" type="button">Agents</button> with <code>read</code> + <code>write</code> scopes.</li>
+                <li>Open the downloaded <code>Outlay SMS.shortcut</code> on your iPhone and add it. Paste the token when asked.</li>
+                <li>In <strong>Shortcuts → Automation → Message</strong>, create an automation and add <strong>Run Shortcut → Outlay SMS</strong> with <strong>Shortcut Input</strong> as the message.</li>
+                <li>Allow location access on first run so coordinates are attached. The token is not embedded in the signed file.</li>
+              </ol>
+              <p class="muted small">The bundled shortcut targets <code id="help-shortcut-target">https://outlay.arihant.workers.dev</code>. For a different deployment, rebuild it on macOS with <code>node scripts/build-shortcut.mjs https://your-worker.workers.dev</code>.</p>
+            </div>
+          </section>
+        </div>
       </section>
         </main>
       </div>

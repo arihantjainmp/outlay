@@ -58,7 +58,9 @@ const PAGE_TITLES = {
   recurring: 'Recurring',
   agents: 'Agents',
   settings: 'Settings',
+  help: 'Help',
 };
+const SHORTCUT_TARGET_ORIGIN = 'https://outlay.arihant.workers.dev';
 const TABS = new Set(Object.keys(PAGE_TITLES));
 const COMMAND_PAGES = [
   { tab: 'overview', label: 'Overview', description: 'Spending, budgets, and recent activity', keywords: 'home dashboard' },
@@ -70,6 +72,7 @@ const COMMAND_PAGES = [
   { tab: 'recurring', label: 'Recurring', description: 'Scheduled transactions and templates', keywords: 'subscriptions bills' },
   { tab: 'agents', label: 'Agents', description: 'Connect and test AI agents over MCP', keywords: 'mcp ai oauth agent tokens' },
   { tab: 'settings', label: 'Settings', description: 'Profile, base currency, and FX rates', keywords: 'account currency fx' },
+  { tab: 'help', label: 'Help', description: 'REST API quickstart and iPhone Shortcut setup', keywords: 'docs api shortcut iphone rest help' },
 ];
 const COMMAND_ACTIONS = [
   {
@@ -1578,6 +1581,7 @@ function showTab(tab, { reload = true } = {}) {
     else if (target === 'recurring') loadRecurring();
     else if (target === 'agents') loadAgents();
     else if (target === 'settings') loadSettings();
+    else if (target === 'help') loadHelp();
   }
 }
 
@@ -3830,6 +3834,37 @@ function renderFxRates() {
   );
 }
 
+function helpCurlExample() {
+  return `curl -X POST "${location.origin}/v1/messages?sync=true" \\
+  -H "Authorization: Bearer $OUTLAY_TOKEN" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "sender": "BANK",
+    "body": "Your card ending 1234 was charged $45.60 at Whole Foods on 2026-12-30.",
+    "timestamp": "2026-12-30T18:22:00Z",
+    "location": {
+      "latitude": 12.9716,
+      "longitude": 77.5946,
+      "name": "Whole Foods",
+      "city": "Bengaluru"
+    }
+  }'`;
+}
+
+function loadHelp() {
+  const origin = location.origin;
+  $('help-base-url').textContent = origin;
+  $('help-mcp-url').textContent = `${origin}/mcp`;
+  $('help-curl').textContent = helpCurlExample();
+  $('help-shortcut-target').textContent = SHORTCUT_TARGET_ORIGIN;
+  const mismatch = origin !== SHORTCUT_TARGET_ORIGIN;
+  const warning = $('help-shortcut-origin-warning');
+  warning.hidden = !mismatch;
+  warning.textContent = mismatch
+    ? `This signed shortcut targets ${SHORTCUT_TARGET_ORIGIN}, not ${origin}. Rebuild it for this deployment before using it.`
+    : '';
+}
+
 async function loadSettings({ fxPage = null, fxReset = false, fxLimit = null } = {}) {
   const fx = state.fxRates;
   if (fxLimit !== null) {
@@ -4091,6 +4126,16 @@ function wireEvents() {
   $('recurring-dialog').addEventListener('close', () => {
     $('recurring-error').hidden = true;
   });
+  $('help-copy-curl').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(helpCurlExample());
+      toast('API example copied');
+    } catch {
+      toast('Could not copy API example', 'error');
+    }
+  });
+  $('help-open-agents').addEventListener('click', () => showTab('agents'));
+  $('help-open-agents-2').addEventListener('click', () => showTab('agents'));
   $('agents-refresh').addEventListener('click', () => loadAgents());
   $('agents-create-token-btn').addEventListener('click', () => {
     $('token-error').hidden = true;

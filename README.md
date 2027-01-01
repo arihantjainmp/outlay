@@ -51,7 +51,8 @@ src/
   db/                      D1 repositories (users, categories, budgets, fx, recurring, transactions, messages, runs)
   http/                    errors, validation, auth helpers, pagination, serializers
 migrations/0001_initial.sql
-public/                    Static dashboard (index.html, login.html, signup.html, app.js, auth.js, styles.css, _headers, llms.txt, fonts/)
+public/                    Static dashboard (index.html, login.html, signup.html, app.js, auth.js, styles.css, _headers, llms.txt, fonts/, shortcuts/)
+scripts/                   Reproducible signed iPhone Shortcut builder
 test/                      Domain, OTP, pipeline, API, tracker, overview, worker tests
 ```
 
@@ -68,6 +69,7 @@ Open `http://127.0.0.1:8787/` after starting the Worker. Unauthenticated visits 
 - **Recurring**: templates, Run due, Run now, Pause/Resume, Delete; daily cron also materializes due occurrences.
 -- **Agents**: create/revoke scoped API tokens, connected-agent overview with usage/status, MCP endpoint and handshake/tool test, OAuth discovery readiness test, and Agent activity audit log.
 - **Settings**: profile/display name, base currency, manual FX rates, sign out.
+- **Help**: REST API quickstart with a copyable curl example, base/MCP URLs, endpoint overview, token guidance, and a signed iPhone Shortcut download.
 - **Command palette** (`⌘K` / `Ctrl K`): global search across pages, actions, transactions, messages, and categories with keyboard navigation, plus a topbar search trigger.
 - **Ingest SMS** (`n` shortcut): submit SMS with optional label/coordinates (or “Use my location”), preview the location on a small map, and optionally wait synchronously.
 
@@ -317,6 +319,18 @@ Send them in the `location` field of `POST /v1/messages`:
 ```
 
 The API derives a readable label (`Whole Foods, 12 MG Road, Bengaluru, Karnataka, 560001, India`) when `label` is omitted and returns the structured fields as `locationDetails`. In the Shortcut, create a Dictionary with those keys (or a JSON Text body) and pass it as the request body; `Get Contents of URL` with `Method: POST`, `Content-Type: application/json`, and `Authorization: Bearer <token>` sends it. A plain `location: "San Francisco, CA"` string and the legacy `metadata.location` string still work.
+
+#### Signed shortcut download
+
+The **Help** page offers a signed `Outlay SMS.shortcut` template preconfigured for this deployment. On iOS 15+, Shortcuts only imports Apple-signed `.shortcut` files (`AEA1`, a signed Apple Encrypted Archive), and signing is macOS-only via `shortcuts sign`. Signed shortcuts are stored readably by Apple/iCloud, so the API token must not be embedded; the template asks for it as an **import question** and posts the incoming SMS, timestamp, and current location to `/v1/messages`.
+
+Rebuild the signed template on macOS for another deployment URL:
+
+```bash
+node scripts/build-shortcut.mjs https://your-worker.workers.dev
+# or, for contacts-only signing:
+node scripts/build-shortcut.mjs https://your-worker.workers.dev --mode people-who-know-me
+```
 
 ### Other
 
