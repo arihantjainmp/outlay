@@ -66,23 +66,8 @@ export interface MessageDetailDto extends MessageDto {
   latestRun: RunDto | null;
 }
 
-export interface FireflySyncDto {
-  transactionId: string;
-  instanceId: string;
-  status: string;
-  fireflyTransactionId: string | null;
-  fireflyJournalId: string | null;
-  payload: Record<string, unknown> | null;
-  error: string | null;
-  attempts: number;
-  syncedAt: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
 export interface TransactionDetailDto extends TransactionDto {
   sourceMessage: MessageDto | null;
-  fireflySync: FireflySyncDto | null;
 }
 
 export interface Envelope<T> {
@@ -93,5 +78,13 @@ export interface Envelope<T> {
 
 export interface ListEnvelope<T> {
   data: T[];
-  pagination: { nextCursor: string | null };
+  pagination: {
+    nextCursor: string | null;
+    total?: number;
+    limit?: number;
+    page?: number;
+    totalPages?: number;
+    hasNext?: boolean;
+    hasPrevious?: boolean;
+  };
 }

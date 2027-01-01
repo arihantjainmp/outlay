@@ -1,10 +1,7 @@
-const API_KEY_STORAGE = 'cf-expense.apiKey';
-
 const STATUS_TONES = { pending: 'warning', processing: 'info', completed: 'success', failed: 'danger' };
 const OUTCOME_TONES = { accepted: 'success', needs_review: 'warning', rejected: 'danger', not_transaction: 'neutral' };
 const TYPE_TONES = {
   expense: 'info',
-  income: 'success',
   refund: 'warning',
   transfer: 'neutral',
   fee: 'neutral',
@@ -12,18 +9,125 @@ const TYPE_TONES = {
   unknown: 'neutral',
 };
 const RUN_TONES = { running: 'info', completed: 'success', failed: 'danger' };
-const FIREFLY_SYNC_TONES = { pending: 'warning', synced: 'success', failed: 'danger', skipped: 'neutral' };
+const BUDGET_STATUS_TONES = { exceeded: 'danger', warning: 'warning', ok: 'success' };
+const BUDGET_STATUS_LABELS = { exceeded: 'over budget', warning: 'near limit', ok: 'on track' };
+const BUDGET_STATUS_PRIORITY = { exceeded: 3, warning: 2, ok: 1 };
 const STAGE_LABELS = { decision: 'Decision', classification: 'Classification', extraction: 'Extraction' };
 const REJECTING_FLAGS = { amount_missing: true, amount_unparseable: true, amount_zero: true };
+const PAGE_SIZE_OPTIONS = [10, 25, 50, 100];
 
 const state = {
   tab: 'overview',
-  messages: { items: [], nextCursor: null, loading: false, requestId: 0 },
-  transactions: { items: [], nextCursor: null, loading: false, requestId: 0 },
-  firefly: { instances: [], categoriesInstanceId: null },
+  user: null,
+  categories: [],
+  messages: {
+    items: [],
+    nextCursor: null,
+    page: 1,
+    totalPages: 1,
+    total: null,
+    limit: 25,
+    loading: false,
+    requestId: 0,
+  },
+  transactions: {
+    items: [],
+    nextCursor: null,
+    page: 1,
+    totalPages: 1,
+    total: null,
+    limit: 25,
+    loading: false,
+    requestId: 0,
+  },
+  budgets: { month: '', items: [], meta: null, page: 1, totalPages: 1, total: null, limit: 25, loading: false, requestId: 0 },
+  categoriesPage: { items: [], page: 1, totalPages: 1, total: null, limit: 25, loading: false, requestId: 0 },
+  recurring: { items: [], page: 1, totalPages: 1, total: null, limit: 25, loading: false, requestId: 0 },
+  fxRates: { items: [], page: 1, totalPages: 1, total: null, limit: 25, loading: false, requestId: 0 },
+  tokens: { items: [], page: 1, totalPages: 1, total: null, limit: 25, loading: false, requestId: 0 },
 };
-const PAGE_TITLES = { overview: 'Overview', messages: 'Messages', transactions: 'Transactions', firefly: 'Firefly III' };
-let editingTransactionId = null;
+const NAV_GROUPS_KEY = 'outlay.navGroups';
+const PAGE_TITLES = {
+  overview: 'Overview',
+  messages: 'Messages',
+  transactions: 'Transactions',
+  budgets: 'Budgets',
+  categories: 'Categories',
+  reports: 'Reports',
+  recurring: 'Recurring',
+  settings: 'Settings',
+};
+const TABS = new Set(Object.keys(PAGE_TITLES));
+const COMMAND_PAGES = [
+  { tab: 'overview', label: 'Overview', description: 'Spending, budgets, and recent activity', keywords: 'home dashboard' },
+  { tab: 'reports', label: 'Reports', description: 'Visual spending and budget reports', keywords: 'charts analytics trends' },
+  { tab: 'transactions', label: 'Transactions', description: 'Browse, filter, and edit expenses', keywords: 'expenses payments' },
+  { tab: 'budgets', label: 'Budgets', description: 'Monthly category limits and alerts', keywords: 'limits alerts' },
+  { tab: 'categories', label: 'Categories', description: 'Manage spending categories', keywords: 'taxonomy' },
+  { tab: 'messages', label: 'Messages', description: 'SMS pipeline and processing history', keywords: 'sms otp ingestion' },
+  { tab: 'recurring', label: 'Recurring', description: 'Scheduled transactions and templates', keywords: 'subscriptions bills' },
+  { tab: 'settings', label: 'Settings', description: 'Profile, FX rates, and API tokens', keywords: 'account currency tokens' },
+];
+const COMMAND_ACTIONS = [
+  {
+    label: 'Ingest SMS',
+    description: 'Submit a message to the AI pipeline',
+    keywords: 'sms message add ingest',
+    run: () => openIngestDialog(),
+  },
+  {
+    label: 'Add transaction',
+    description: 'Create a manual expense',
+    keywords: 'new expense payment add',
+    run: () => {
+      showTab('transactions');
+      openCreateTransaction();
+    },
+  },
+  {
+    label: 'Add budget',
+    description: 'Set a monthly category limit',
+    keywords: 'new limit budget add',
+    run: () => {
+      showTab('budgets');
+      openBudgetDialog();
+    },
+  },
+  {
+    label: 'Add category',
+    description: 'Create a custom category',
+    keywords: 'new category add',
+    run: () => {
+      showTab('categories');
+      openCategoryDialog();
+    },
+  },
+  {
+    label: 'Add recurring template',
+    description: 'Schedule a repeating expense',
+    keywords: 'new recurring subscription add',
+    run: () => {
+      showTab('recurring');
+      openRecurringDialog();
+    },
+  },
+];
+const commandPalette = {
+  query: '',
+  selectedIndex: 0,
+  visibleItems: [],
+  searchResults: { transactions: [], messages: [], categories: [] },
+  searching: false,
+  error: null,
+  requestId: 0,
+  timer: null,
+};
+ let editingTransactionId = null;
+ let editingBudgetId = null;
+let messagesFilterTimer = null;
+let reportsRequestId = 0;
+let reportPickerYear = null;
+let reportAvailableMonths = new Set();
 
 const polling = {
   activeMessageId: null,
@@ -70,6 +174,7 @@ function h(tag, props, ...children) {
     if (key === 'class') el.className = value;
     else if (key === 'text') el.textContent = String(value);
     else if (key === 'dataset') Object.assign(el.dataset, value);
+    else if (key === 'style' && value && typeof value === 'object') Object.assign(el.style, value);
     else if (key === 'on') {
       for (const [event, handler] of Object.entries(value)) el.addEventListener(event, handler);
     } else if (value === true) {
@@ -168,7 +273,7 @@ function errorBlock(err, retry) {
       'div',
       { class: 'pill-row' },
       err instanceof ApiError && err.status === 401
-        ? h('button', { class: 'btn btn-sm', type: 'button', on: { click: openApiKeyDialog } }, 'Enter API key')
+        ? h('button', { class: 'btn btn-sm', type: 'button', on: { click: () => redirectToLogin() } }, 'Sign in')
         : null,
       h('button', { class: 'btn btn-sm', type: 'button', on: { click: retry } }, 'Retry'),
     ),
@@ -188,28 +293,10 @@ class ApiError extends Error {
   }
 }
 
-function getApiKey() {
-  try {
-    return localStorage.getItem(API_KEY_STORAGE) ?? '';
-  } catch {
-    return '';
-  }
-}
-
-function setApiKey(value) {
-  try {
-    if (value) localStorage.setItem(API_KEY_STORAGE, value);
-    else localStorage.removeItem(API_KEY_STORAGE);
-  } catch {
-    // Storage unavailable (private mode); key lives for this page only.
-  }
-}
-
 async function api(path, options = {}) {
-  const headers = { accept: 'application/json', ...(options.headers ?? {}) };
-  const key = getApiKey();
-  if (key) headers['x-api-key'] = key;
-  const init = { ...options, headers };
+  const { silentAuth: _silentAuth, ...fetchOptions } = options;
+  const headers = { accept: 'application/json', ...(fetchOptions.headers ?? {}) };
+  const init = { ...fetchOptions, headers };
   if (options.body !== undefined && typeof options.body !== 'string') {
     headers['content-type'] = 'application/json';
     init.body = JSON.stringify(options.body);
@@ -232,8 +319,8 @@ async function api(path, options = {}) {
   }
 
   if (res.status === 401) {
-    $('auth-banner').hidden = false;
-    throw new ApiError(payload?.error?.message ?? 'Unauthorized — enter your API key', 401, payload);
+    if (!options.silentAuth) redirectToLogin({ expired: true });
+    throw new ApiError(payload?.error?.message ?? 'Authentication required', 401, payload);
   }
   if (!res.ok) {
     throw new ApiError(payload?.error?.message ?? `Request failed (${res.status})`, res.status, payload);
@@ -252,7 +339,7 @@ function hideError() {
 
 function reportError(err) {
   if (err instanceof ApiError && err.status === 401) {
-    showError('API key required — enter a valid API key to continue.');
+    showError('Sign in required — your session is missing or expired.');
     return;
   }
   showError(err instanceof Error ? err.message : 'Something went wrong');
@@ -328,6 +415,12 @@ function messageRow(message) {
 
 function transactionRow(transaction) {
   const open = () => openTransaction(transaction.id);
+  const merchantSub = [
+    transaction.source ? humanize(transaction.source) : null,
+    transaction.notes ? transaction.notes : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
   return h(
     'tr',
     {
@@ -351,40 +444,197 @@ function transactionRow(transaction) {
       h(
         'div',
         { class: 'amount-cell' },
-        h('span', { class: 'amount-value' }, transaction.amount ?? '—'),
+        h(
+          'span',
+          { class: 'amount-value' },
+          transaction.amountMinor != null
+            ? formatNumberMinor(transaction.amountMinor, transaction.currency)
+            : transaction.amount ?? '—',
+        ),
         h('span', { class: 'amount-code' }, transaction.currency),
       ),
     ),
     h('td', {}, pillFor(transaction.type, TYPE_TONES)),
     h('td', {}, pillFor(transaction.status, OUTCOME_TONES)),
-    h('td', {}, transaction.merchant ? h('span', { class: 'cell-main' }, transaction.merchant) : h('span', { class: 'muted' }, '—')),
+    h(
+      'td',
+      {},
+      transaction.merchant ? h('span', { class: 'cell-main' }, transaction.merchant) : h('span', { class: 'muted' }, '—'),
+      merchantSub ? h('div', { class: 'cell-sub' }, merchantSub) : null,
+    ),
     h('td', { class: 'nowrap' }, formatTransactionDate(transaction.transactionDate)),
-    h('td', {}, transaction.category ?? h('span', { class: 'muted' }, '—')),
+    h(
+      'td',
+      {},
+      transaction.category ?? h('span', { class: 'muted' }, '—'),
+      transaction.tags?.length
+        ? h('div', { class: 'tag-list' }, transaction.tags.map((tag) => pill(`#${tag}`, 'neutral')))
+        : null,
+    ),
     h('td', { class: 'nowrap num' }, `${Math.round(transaction.confidence * 100)}%`),
   );
 }
 
+function hasMessageFilters() {
+  return Boolean(
+    $('messages-status').value ||
+      $('messages-outcome').value ||
+      $('messages-from').value ||
+      $('messages-to').value ||
+      $('messages-sender').value.trim() ||
+      $('messages-q').value.trim(),
+  );
+}
+
+function setListCount(elementId, collection, itemCount, emptyText = '') {
+  const element = $(elementId);
+  if (!element) return;
+  const { page, total, limit, loading } = collection;
+  if (loading || itemCount === 0 || total === null) {
+    element.textContent = loading ? '' : emptyText;
+    return;
+  }
+  const start = (page - 1) * limit + 1;
+  element.textContent = `Showing ${start}–${start + itemCount - 1} of ${total}`;
+}
+
+function renderPager(containerId, collection, onPage, onLimit) {
+  const container = $(containerId);
+  if (!container) return;
+  const { page, totalPages, loading, total } = collection;
+  if (!Number.isFinite(total) || total <= 0) {
+    container.hidden = true;
+    container.replaceChildren();
+    return;
+  }
+  container.hidden = false;
+  const sizes = PAGE_SIZE_OPTIONS.includes(collection.limit)
+    ? PAGE_SIZE_OPTIONS
+    : [...PAGE_SIZE_OPTIONS, collection.limit].sort((a, b) => a - b);
+  const sizeSelect = h(
+    'label',
+    { class: 'pager-size' },
+    h('span', { class: 'small muted' }, 'Rows per page'),
+    h(
+      'select',
+      {
+        'aria-label': 'Rows per page',
+        disabled: loading,
+        ...(onLimit
+          ? {
+              on: {
+                change: (event) => {
+                  const limit = Number(event.currentTarget.value);
+                  if (limit && limit !== collection.limit) onLimit(limit);
+                },
+              },
+            }
+          : {}),
+      },
+      ...sizes.map((size) =>
+        h('option', { value: String(size), ...(size === collection.limit ? { selected: true } : {}) }, String(size)),
+      ),
+    ),
+  );
+  const children = [sizeSelect];
+  if (totalPages > 1) {
+    const go = (target) => {
+      if (loading || target === page || target < 1 || target > totalPages) return;
+      onPage(target);
+    };
+    children.push(
+      h(
+        'button',
+        { class: 'btn btn-sm', type: 'button', disabled: loading || page <= 1, on: { click: () => go(page - 1) } },
+        'Previous',
+      ),
+      h(
+        'div',
+        { class: 'pager-pages' },
+        ...pageNumbers(page, totalPages).map((pageNumber) =>
+          pageNumber === null
+            ? h('span', { class: 'page-ellipsis', 'aria-hidden': 'true' }, '…')
+            : h(
+                'button',
+                {
+                  class: `page-btn${pageNumber === page ? ' page-btn-current' : ''}`,
+                  type: 'button',
+                  'aria-label': `Page ${pageNumber}`,
+                  ...(pageNumber === page ? { 'aria-current': 'page' } : {}),
+                  on: { click: () => go(pageNumber) },
+                },
+                String(pageNumber),
+              ),
+        ),
+      ),
+      h(
+        'button',
+        { class: 'btn btn-sm', type: 'button', disabled: loading || page >= totalPages, on: { click: () => go(page + 1) } },
+        'Next',
+      ),
+    );
+  }
+  container.replaceChildren(...children);
+}
+
+function pageNumbers(current, totalPages) {
+  if (totalPages <= 7) return Array.from({ length: totalPages }, (_, index) => index + 1);
+  const pages = new Set([1, totalPages, current]);
+  for (let page = current - 1; page <= current + 1; page += 1) {
+    if (page > 1 && page < totalPages) pages.add(page);
+  }
+  if (current <= 3) {
+    pages.add(2);
+    pages.add(3);
+    pages.add(4);
+  }
+  if (current >= totalPages - 2) {
+    pages.add(totalPages - 1);
+    pages.add(totalPages - 2);
+    pages.add(totalPages - 3);
+  }
+  const sorted = [...pages].filter((page) => page >= 1 && page <= totalPages).sort((a, b) => a - b);
+  const result = [];
+  let previous = 0;
+  for (const page of sorted) {
+    if (previous && page - previous > 1) result.push(null);
+    result.push(page);
+    previous = page;
+  }
+  return result;
+}
+
 function renderMessages() {
-  const { items, nextCursor, loading } = state.messages;
+  const { items, total, loading } = state.messages;
   const tbody = $('messages-body');
+  const filtered = hasMessageFilters();
   if (items.length === 0) {
     tbody.replaceChildren(
       loading
         ? loadingRow(6, 'Loading messages…')
-        : emptyRow(6, 'No messages yet', 'Use “Ingest SMS” to submit one.'),
+        : filtered
+          ? emptyRow(6, 'No messages match these filters', 'Adjust or clear the filters above.')
+          : emptyRow(6, 'No messages yet', 'Use “Ingest SMS” to submit one.'),
     );
   } else {
     tbody.replaceChildren(...items.map(messageRow));
   }
-  $('messages-count').textContent = items.length > 0 ? `${items.length} loaded` : '';
-  const more = $('messages-more');
-  more.hidden = !nextCursor;
-  more.disabled = loading;
-  more.textContent = loading ? 'Loading…' : 'Load more';
+  setListCount(
+    'messages-count',
+    state.messages,
+    items.length,
+    total === 0 && filtered ? 'No matching messages' : '',
+  );
+  renderPager(
+    'messages-pager',
+    state.messages,
+    (page) => loadMessages({ page }),
+    (limit) => loadMessages({ limit, resetPage: true }),
+  );
 }
 
 function renderTransactions() {
-  const { items, nextCursor, loading } = state.transactions;
+  const { items, loading } = state.transactions;
   const tbody = $('transactions-body');
   if (items.length === 0) {
     tbody.replaceChildren(
@@ -395,45 +645,71 @@ function renderTransactions() {
   } else {
     tbody.replaceChildren(...items.map(transactionRow));
   }
-  $('transactions-count').textContent = items.length > 0 ? `${items.length} loaded` : '';
-  const more = $('transactions-more');
-  more.hidden = !nextCursor;
-  more.disabled = loading;
-  more.textContent = loading ? 'Loading…' : 'Load more';
+  setListCount('transactions-count', state.transactions, items.length);
+  renderPager(
+    'transactions-pager',
+    state.transactions,
+    (page) => loadTransactions({ page }),
+    (limit) => loadTransactions({ limit, resetPage: true }),
+  );
 }
 
-function messageQueryParams(cursor) {
-  const params = new URLSearchParams({ limit: '25' });
+function messageQueryParams() {
+  const params = new URLSearchParams({
+    limit: String(state.messages.limit || 25),
+    page: String(state.messages.page),
+  });
   const status = $('messages-status').value;
   const outcome = $('messages-outcome').value;
+  const from = $('messages-from').value;
+  const to = $('messages-to').value;
+  const sender = $('messages-sender').value.trim();
+  const q = $('messages-q').value.trim();
   if (status) params.set('status', status);
   if (outcome) params.set('outcome', outcome);
-  if (cursor) params.set('cursor', cursor);
+  if (from) params.set('from', from);
+  if (to) params.set('to', to);
+  if (sender) params.set('sender', sender);
+  if (q) params.set('q', q);
   return params;
 }
 
-async function loadMessages({ append = false, silent = false } = {}) {
+async function loadMessages({ page = null, resetPage = false, silent = false, limit = null } = {}) {
   const collection = state.messages;
-  if (append && !collection.nextCursor) return;
+  if (limit !== null) {
+    collection.limit = limit;
+    collection.page = 1;
+    collection.totalPages = 1;
+    collection.total = null;
+  } else if (resetPage) {
+    collection.page = 1;
+    collection.totalPages = 1;
+    collection.total = null;
+  } else if (page !== null) {
+    collection.page = page;
+  }
   const requestId = ++collection.requestId;
   collection.loading = true;
-  if (!append && !silent) {
+  if (!silent) {
     collection.items = [];
     collection.nextCursor = null;
   }
   renderMessages();
 
   try {
-    const payload = await api(`/v1/messages?${messageQueryParams(append ? collection.nextCursor : null)}`);
+    const payload = await api(`/v1/messages?${messageQueryParams()}`);
     if (requestId !== collection.requestId) return;
-    collection.items = append ? [...collection.items, ...payload.data] : payload.data;
+    collection.items = payload.data;
     collection.nextCursor = payload.pagination.nextCursor;
+    collection.total = payload.pagination.total ?? null;
+    collection.limit = payload.pagination.limit ?? collection.limit;
+    collection.page = payload.pagination.page ?? collection.page;
+    collection.totalPages = payload.pagination.totalPages ?? 1;
     hideError();
-    $('auth-banner').hidden = true;
   } catch (err) {
     if (requestId !== collection.requestId) return;
     reportError(err);
-    if (!append) {
+    if (!silent) {
       collection.items = [];
       collection.nextCursor = null;
     }
@@ -445,44 +721,66 @@ async function loadMessages({ append = false, silent = false } = {}) {
   }
 }
 
-function transactionQueryParams(cursor) {
-  const params = new URLSearchParams({ limit: '25' });
+function transactionQueryParams() {
+  const params = new URLSearchParams({
+    limit: String(state.transactions.limit || 25),
+    page: String(state.transactions.page),
+  });
   const status = $('transactions-status').value;
   const type = $('transactions-type').value;
   const currency = $('transactions-currency').value.trim().toUpperCase();
   const from = $('transactions-from').value;
   const to = $('transactions-to').value;
+  const category = $('transactions-category')?.value ?? '';
+  const source = $('transactions-source')?.value ?? '';
+  const q = $('transactions-q')?.value.trim() ?? '';
   if (status) params.set('status', status);
   if (type) params.set('type', type);
   if (currency) params.set('currency', currency);
   if (from) params.set('from', from);
   if (to) params.set('to', to);
-  if (cursor) params.set('cursor', cursor);
+  if (category) params.set('category', category);
+  if (source) params.set('source', source);
+  if (q) params.set('q', q);
   return params;
 }
 
-async function loadTransactions({ append = false, silent = false } = {}) {
+async function loadTransactions({ page = null, resetPage = false, silent = false, limit = null } = {}) {
   const collection = state.transactions;
-  if (append && !collection.nextCursor) return;
+  if (limit !== null) {
+    collection.limit = limit;
+    collection.page = 1;
+    collection.totalPages = 1;
+    collection.total = null;
+  } else if (resetPage) {
+    collection.page = 1;
+    collection.totalPages = 1;
+    collection.total = null;
+  } else if (page !== null) {
+    collection.page = page;
+  }
   const requestId = ++collection.requestId;
   collection.loading = true;
-  if (!append && !silent) {
+  if (!silent) {
     collection.items = [];
     collection.nextCursor = null;
   }
   renderTransactions();
 
   try {
-    const payload = await api(`/v1/transactions?${transactionQueryParams(append ? collection.nextCursor : null)}`);
+    const payload = await api(`/v1/transactions?${transactionQueryParams()}`);
     if (requestId !== collection.requestId) return;
-    collection.items = append ? [...collection.items, ...payload.data] : payload.data;
+    collection.items = payload.data;
     collection.nextCursor = payload.pagination.nextCursor;
+    collection.total = payload.pagination.total ?? null;
+    collection.limit = payload.pagination.limit ?? collection.limit;
+    collection.page = payload.pagination.page ?? collection.page;
+    collection.totalPages = payload.pagination.totalPages ?? 1;
     hideError();
-    $('auth-banner').hidden = true;
   } catch (err) {
     if (requestId !== collection.requestId) return;
     reportError(err);
-    if (!append) {
+    if (!silent) {
       collection.items = [];
       collection.nextCursor = null;
     }
@@ -518,7 +816,13 @@ function renderTransactionSummary(transaction, { onOpen, onEdit, onDelete } = {}
       h(
         'div',
         { class: 'amount-display' },
-        h('span', { class: 'amount-value' }, transaction.amount ?? '—'),
+        h(
+          'span',
+          { class: 'amount-value' },
+          transaction.amountMinor != null
+            ? formatNumberMinor(transaction.amountMinor, transaction.currency)
+            : transaction.amount ?? '—',
+        ),
         h('span', { class: 'amount-code' }, transaction.currency),
       ),
       h(
@@ -545,7 +849,15 @@ function renderTransactionSummary(transaction, { onOpen, onEdit, onDelete } = {}
       ['Account', transaction.account ?? '—'],
       ['Card last 4', transaction.cardLast4 ?? '—'],
       ['Reference', transaction.reference ?? '—'],
-      ['Balance', transaction.balance !== null ? `${transaction.balance} ${transaction.currency}` : '—'],
+      ['Source', humanize(transaction.source ?? 'sms')],
+      ['Balance', transaction.balanceMinor != null ? formatMoney(transaction.balanceMinor, transaction.currency) : transaction.balance !== null ? `${transaction.balance} ${transaction.currency}` : '—'],
+      ['Notes', transaction.notes ?? '—'],
+      [
+        'Tags',
+        transaction.tags?.length
+          ? h('span', { class: 'tag-list' }, transaction.tags.map((tag) => pill(`#${tag}`, 'neutral')))
+          : '—',
+      ],
     ]),
     h(
       'div',
@@ -808,67 +1120,6 @@ function renderTransactionDetail(transaction) {
       onDelete: () => deleteTransaction(transaction.id),
     }),
   ];
-  if (transaction.type === 'expense') {
-    const sync = transaction.fireflySync;
-    const payload = sync?.payload ?? null;
-    const syncButton = h(
-      'button',
-      {
-        class: 'btn btn-sm',
-        type: 'button',
-        on: {
-          click: async () => {
-            try {
-              await api(`/v1/transactions/${encodeURIComponent(transaction.id)}/firefly-sync`, { method: 'POST' });
-              toast('Firefly III sync complete');
-              await refreshTransactionDetail(transaction.id);
-            } catch (err) {
-              toast(formatApiError(err), 'error');
-            }
-          },
-        },
-      },
-      sync ? 'Retry sync' : 'Sync now',
-    );
-    sections.push(
-      h(
-        'section',
-        { class: 'section' },
-        h(
-          'div',
-          { class: 'section-head' },
-          h('h3', { class: 'section-title' }, 'Firefly III sync'),
-          h('div', { class: 'pill-row' }, pillFor(sync?.status ?? 'not synced', FIREFLY_SYNC_TONES), syncButton),
-        ),
-        sync
-          ? kvGrid([
-              ['Status', humanize(sync.status)],
-              ['Firefly transaction', sync.fireflyTransactionId ?? '—'],
-              ['Attempts', String(sync.attempts)],
-              ['Synced at', sync.syncedAt ? formatFull(sync.syncedAt) : '—'],
-              ['Error', sync.error ?? '—'],
-            ])
-          : h('p', { class: 'muted small' }, 'This accepted expense has not been synced to an active Firefly III instance.'),
-        payload
-          ? h(
-              'div',
-              { class: 'section' },
-              h('h4', { class: 'section-title' }, 'Posted Firefly III details'),
-              kvGrid([
-                ['Posted amount', `${payload.amount ?? '—'} ${payload.currency_code ?? ''}`],
-                ['Description', payload.description ?? '—'],
-                ['Source account', payload.source_name ?? '—'],
-                ['Destination', payload.destination_name ?? '—'],
-                ['Category', payload.category_name ?? '—'],
-                ['Posted date', payload.date ? formatTransactionDate(payload.date) : '—'],
-                ['External ID', h('span', { class: 'mono small' }, payload.external_id ?? '—')],
-                ['Notes', payload.notes ?? '—'],
-              ]),
-            )
-          : null,
-      ),
-    );
-  }
   if (source) {
     sections.push(
       h(
@@ -903,13 +1154,311 @@ function renderTransactionDetail(transaction) {
 // Tabs
 // ---------------------------------------------------------------------------
 
+function readNavGroupState() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(NAV_GROUPS_KEY) || '{}');
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function persistNavGroupState(groupName, collapsed) {
+  if (!groupName) return;
+  try {
+    const state = readNavGroupState();
+    state[groupName] = collapsed;
+    localStorage.setItem(NAV_GROUPS_KEY, JSON.stringify(state));
+  } catch {
+    // Navigation state is a convenience; storage may be unavailable.
+  }
+}
+
+function setNavGroupCollapsed(group, collapsed) {
+  group.classList.toggle('is-collapsed', collapsed);
+  group.querySelector('.nav-group-toggle')?.setAttribute('aria-expanded', String(!collapsed));
+}
+
+function initNavGroups() {
+  const state = readNavGroupState();
+  for (const group of document.querySelectorAll('.nav-group')) {
+    const name = group.dataset.group;
+    setNavGroupCollapsed(group, state[name] === true);
+    group.querySelector('.nav-group-toggle')?.addEventListener('click', () => {
+      const collapsed = !group.classList.contains('is-collapsed');
+      setNavGroupCollapsed(group, collapsed);
+      persistNavGroupState(name, collapsed);
+    });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Command palette
+// ---------------------------------------------------------------------------
+
+function commandItemIcon(kind) {
+  const svg = svgEl('svg', {
+    class: 'command-item-icon',
+    viewBox: '0 0 16 16',
+    fill: 'none',
+    stroke: 'currentColor',
+    'stroke-width': '1.5',
+    'aria-hidden': 'true',
+  });
+  if (kind === 'message') {
+    svg.append(svgEl('path', { d: 'M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z', 'stroke-linejoin': 'round' }));
+  } else if (kind === 'transaction') {
+    svg.append(
+      svgEl('rect', { x: 2, y: 3.5, width: 12, height: 9, rx: 1.5 }),
+      svgEl('path', { d: 'M2 6.5h12M5 9.5h3' }),
+    );
+  } else if (kind === 'category') {
+    svg.append(
+      svgEl('path', { d: 'M2.5 2.5h5l6 6-5 5-6-6z' }),
+      svgEl('circle', { cx: 5, cy: 5, r: 1 }),
+    );
+  } else if (kind === 'action') {
+    svg.append(svgEl('path', { d: 'M8 3v10M3 8h10' }));
+  } else {
+    svg.append(svgEl('path', { d: 'M4 2.5h5l3 3v8H4zM9 2.5v3h3' }));
+  }
+  return svg;
+}
+
+function commandMatches(entry, terms) {
+  if (terms.length === 0) return true;
+  const haystack = `${entry.label} ${entry.description ?? ''} ${entry.keywords ?? ''}`.toLowerCase();
+  return terms.every((term) => haystack.includes(term));
+}
+
+function buildCommandItems() {
+  const query = commandPalette.query.trim().toLowerCase();
+  const terms = query ? query.split(/\s+/) : [];
+  const items = [];
+
+  for (const page of COMMAND_PAGES) {
+    if (!commandMatches(page, terms)) continue;
+    items.push({
+      id: `page-${page.tab}`,
+      section: 'Pages',
+      label: page.label,
+      description: page.description,
+      icon: 'page',
+      run: () => showTab(page.tab),
+    });
+  }
+  for (const action of COMMAND_ACTIONS) {
+    if (!commandMatches(action, terms)) continue;
+    items.push({
+      id: `action-${action.label.toLowerCase().replace(/\s+/g, '-')}`,
+      section: 'Actions',
+      label: action.label,
+      description: action.description,
+      icon: 'action',
+      run: action.run,
+    });
+  }
+
+  if (query) {
+    const results = commandPalette.searchResults;
+    for (const transaction of results.transactions ?? []) {
+      items.push({
+        id: `transaction-${transaction.id}`,
+        section: 'Transactions',
+        label: transaction.merchant || 'Unknown merchant',
+        description: `${formatMoney(transaction.amountMinor ?? 0, transaction.currency)} · ${humanize(transaction.status)} · ${categoryName(transaction.category)}`,
+        meta: formatShort(transaction.transactionDate),
+        icon: 'transaction',
+        run: () => {
+          showTab('transactions');
+          openTransaction(transaction.id);
+        },
+      });
+    }
+    for (const message of results.messages ?? []) {
+      items.push({
+        id: `message-${message.id}`,
+        section: 'Messages',
+        label: message.sender,
+        description: message.body,
+        meta: formatShort(message.receivedAt),
+        icon: 'message',
+        run: () => {
+          showTab('messages');
+          openMessage(message.id);
+        },
+      });
+    }
+    for (const category of results.categories ?? []) {
+      items.push({
+        id: `category-${category.id}`,
+        section: 'Categories',
+        label: category.name,
+        description: `Category · ${category.slug}${category.isSystem ? ' · system' : ''}`,
+        icon: 'category',
+        run: () => showTab('categories'),
+      });
+    }
+  }
+  return items;
+}
+
+function renderCommandResults() {
+  const results = $('command-results');
+  const input = $('command-input');
+  const items = (commandPalette.visibleItems = buildCommandItems());
+  if (commandPalette.selectedIndex >= items.length) {
+    commandPalette.selectedIndex = Math.max(0, items.length - 1);
+  }
+  if (items.length === 0) {
+    const message = commandPalette.searching
+      ? 'Searching…'
+      : commandPalette.error
+        ? commandPalette.error
+        : commandPalette.query
+          ? `No results for “${commandPalette.query}”`
+          : 'Start typing to search…';
+    results.replaceChildren(h('div', { class: 'command-empty' }, message));
+    input.removeAttribute('aria-activedescendant');
+    return;
+  }
+
+  const groups = new Map();
+  items.forEach((item, index) => {
+    if (!groups.has(item.section)) groups.set(item.section, []);
+    groups.get(item.section).push({ item, index });
+  });
+  results.replaceChildren(
+    ...[...groups.entries()].map(([section, entries]) =>
+      h(
+        'div',
+        { class: 'command-group', role: 'group', 'aria-label': section },
+        h('div', { class: 'command-group-label' }, section),
+        ...entries.map(({ item, index }) => {
+          const selected = index === commandPalette.selectedIndex;
+          return h(
+            'button',
+            {
+              class: `command-item${selected ? ' is-selected' : ''}`,
+              type: 'button',
+              role: 'option',
+              id: `command-option-${index}`,
+              'aria-selected': selected ? 'true' : 'false',
+              on: { click: () => runCommandItem(item) },
+            },
+            commandItemIcon(item.icon),
+            h(
+              'span',
+              { class: 'command-item-body' },
+              h('span', { class: 'command-item-label' }, item.label),
+              item.description ? h('span', { class: 'command-item-description' }, item.description) : null,
+            ),
+            item.meta ? h('span', { class: 'command-item-meta' }, item.meta) : null,
+          );
+        }),
+      ),
+    ),
+  );
+  input.setAttribute('aria-activedescendant', `command-option-${commandPalette.selectedIndex}`);
+  document
+    .getElementById(`command-option-${commandPalette.selectedIndex}`)
+    ?.scrollIntoView({ block: 'nearest' });
+}
+
+function updateCommandSelection() {
+  const items = $('command-results').querySelectorAll('.command-item');
+  items.forEach((item, index) => {
+    const selected = index === commandPalette.selectedIndex;
+    item.classList.toggle('is-selected', selected);
+    item.setAttribute('aria-selected', selected ? 'true' : 'false');
+  });
+  $('command-input').setAttribute(
+    'aria-activedescendant',
+    `command-option-${commandPalette.selectedIndex}`,
+  );
+  document
+    .getElementById(`command-option-${commandPalette.selectedIndex}`)
+    ?.scrollIntoView({ block: 'nearest' });
+}
+
+function moveCommandSelection(delta) {
+  const count = commandPalette.visibleItems.length;
+  if (count === 0) return;
+  commandPalette.selectedIndex = (commandPalette.selectedIndex + delta + count) % count;
+  updateCommandSelection();
+}
+
+function runCommandItem(item) {
+  if (!item) return;
+  closeCommandPalette();
+  item.run();
+}
+
+function handleCommandInput() {
+  const query = $('command-input').value.trim();
+  commandPalette.query = query;
+  commandPalette.selectedIndex = 0;
+  commandPalette.error = null;
+  clearTimeout(commandPalette.timer);
+  commandPalette.timer = null;
+  const requestId = ++commandPalette.requestId;
+  commandPalette.searchResults = { transactions: [], messages: [], categories: [] };
+  commandPalette.searching = Boolean(query);
+  renderCommandResults();
+  if (!query) return;
+
+  commandPalette.timer = setTimeout(async () => {
+    try {
+      const res = await api(`/v1/search?q=${encodeURIComponent(query)}&limit=6`);
+      if (requestId !== commandPalette.requestId) return;
+      commandPalette.searchResults = res.data;
+      commandPalette.searching = false;
+      commandPalette.error = null;
+    } catch (err) {
+      if (requestId !== commandPalette.requestId) return;
+      commandPalette.searchResults = { transactions: [], messages: [], categories: [] };
+      commandPalette.searching = false;
+      commandPalette.error = formatApiError(err);
+    }
+    if ($('command-dialog').open) renderCommandResults();
+  }, 180);
+}
+
+function resetCommandPalette() {
+  clearTimeout(commandPalette.timer);
+  commandPalette.timer = null;
+  commandPalette.requestId += 1;
+  commandPalette.query = '';
+  commandPalette.selectedIndex = 0;
+  commandPalette.visibleItems = [];
+  commandPalette.searchResults = { transactions: [], messages: [], categories: [] };
+  commandPalette.searching = false;
+  commandPalette.error = null;
+  $('command-input').value = '';
+  $('command-input').removeAttribute('aria-activedescendant');
+}
+
+function openCommandPalette() {
+  const dialog = $('command-dialog');
+  if (dialog.open) return;
+  resetCommandPalette();
+  renderCommandResults();
+  dialog.showModal();
+  $('command-input').focus();
+}
+
+function closeCommandPalette() {
+  const dialog = $('command-dialog');
+  if (dialog.open) dialog.close();
+}
+
 function tabFromHash() {
-  const raw = location.hash.replace(/^#\/?/, '').split(/[?/]/)[0];
-  return raw === 'messages' || raw === 'transactions' || raw === 'firefly' ? raw : 'overview';
+  const raw = location.hash.replace(/^#\//, '').split(/[?/]/)[0];
+  return TABS.has(raw) ? raw : 'overview';
 }
 
 function showTab(tab, { reload = true } = {}) {
-  const target = tab === 'messages' || tab === 'transactions' || tab === 'firefly' ? tab : 'overview';
+  const target = TABS.has(tab) ? tab : 'overview';
   state.tab = target;
   const hash = `#/${target}`;
   if (location.hash !== hash) history.replaceState(null, '', hash);
@@ -920,14 +1469,26 @@ function showTab(tab, { reload = true } = {}) {
     if (link.dataset.tab === target) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
+  for (const group of document.querySelectorAll('.nav-group')) {
+    const hasActive = Boolean(group.querySelector('[data-tab][aria-current="page"]'));
+    group.classList.toggle('has-active', hasActive);
+    if (hasActive && group.classList.contains('is-collapsed')) {
+      setNavGroupCollapsed(group, false);
+      persistNavGroupState(group.dataset.group, false);
+    }
+  }
   const title = PAGE_TITLES[target] ?? 'Overview';
   $('page-context').textContent = title;
-  document.title = `${title} · cf-expense`;
+  document.title = `${title} · Outlay`;
   if (reload) {
     if (target === 'overview') loadOverview();
     else if (target === 'messages') loadMessages();
     else if (target === 'transactions') loadTransactions();
-    else loadFirefly();
+    else if (target === 'budgets') loadBudgets();
+    else if (target === 'categories') loadCategories();
+    else if (target === 'reports') loadReports();
+    else if (target === 'recurring') loadRecurring();
+    else if (target === 'settings') loadSettings();
   }
 }
 
@@ -956,7 +1517,11 @@ function overviewMessageItem(message) {
 
 function overviewTransactionItem(transaction) {
   const title = transaction.merchant || transaction.reference || humanize(transaction.type);
-  const sub = `${transaction.amount ?? '—'} ${transaction.currency} · ${humanize(transaction.type)}${transaction.category ? ` · ${humanize(transaction.category)}` : ''}`;
+  const amountText =
+    transaction.amountMinor != null
+      ? formatMoney(transaction.amountMinor, transaction.currency)
+      : `${transaction.amount ?? '—'} ${transaction.currency}`;
+  const sub = `${amountText} · ${humanize(transaction.type)}${transaction.category ? ` · ${humanize(transaction.category)}` : ''}`;
   return h(
     'button',
     { class: 'activity-item', type: 'button', on: { click: () => openTransaction(transaction.id) } },
@@ -970,13 +1535,38 @@ function overviewTransactionItem(transaction) {
   );
 }
 
-function renderOverview(data, recentMessages, recentTransactions) {
+function renderOverview(data, recentMessages, recentTransactions, report, trend) {
   const stats = $('overview-stats');
   const m = data.messages;
   const t = data.transactions;
-  const firefly = data.firefly;
-  const active = firefly.activeInstance;
   const metaParts = (...parts) => h('div', { class: 'stat-meta' }, ...parts.filter(Boolean));
+
+  const monthly = data.monthly;
+  $('overview-monthly').replaceChildren(
+    ...(monthly
+      ? [
+          h(
+            'div',
+            { class: 'monthly-card' },
+            h('span', { class: 'label' }, `Spending · ${formatMonthLong(monthly.month)}`),
+            h('span', { class: 'value' }, formatMoney(monthly.spendingMinor, monthly.baseCurrency)),
+          ),
+          h(
+            'button',
+            {
+              class: 'monthly-card',
+              type: 'button',
+              on: { click: () => showTab('budgets') },
+            },
+            h('span', { class: 'label' }, 'Budget remaining'),
+            h('span', { class: 'value' }, formatMoney(monthly.budgetRemainingMinor, monthly.baseCurrency)),
+            monthly.alertCount > 0
+              ? h('span', { class: 'small', style: { color: 'var(--warning)' } }, `${monthly.alertCount} budget alert${monthly.alertCount === 1 ? '' : 's'}`)
+              : null,
+          ),
+        ]
+      : []),
+  );
 
   stats.replaceChildren(
     h(
@@ -1000,7 +1590,7 @@ function renderOverview(data, recentMessages, recentTransactions) {
       { class: 'stat-card', type: 'button', on: { click: () => showTab('transactions') } },
       h('span', { class: 'stat-label' }, 'Transactions', h('span', { class: 'muted' }, `${t.total} total`)),
       h('span', { class: 'stat-value' }, String(t.accepted)),
-      metaParts(h('span', {}, `${t.acceptedExpenses} expenses`), h('span', {}, `${t.acceptedIncome} income`)),
+      metaParts(h('span', {}, `${t.acceptedExpenses} expenses`)),
     ),
     h(
       'button',
@@ -1010,27 +1600,6 @@ function renderOverview(data, recentMessages, recentTransactions) {
       metaParts(
         h('span', {}, 'Low confidence or incomplete'),
         m.byOutcome.needs_review ? h('span', {}, `${m.byOutcome.needs_review} messages`) : null,
-      ),
-    ),
-    h(
-      'button',
-      { class: 'stat-card', type: 'button', on: { click: () => showTab('firefly') } },
-      h(
-        'span',
-        { class: 'stat-label' },
-        'Firefly III',
-        h('span', { class: 'muted' }, active ? 'connected' : 'not connected'),
-      ),
-      h(
-        'span',
-        { class: `stat-value${active ? ' stat-name' : ''}` },
-        active ? active.name : 'Connect',
-      ),
-      metaParts(
-        active
-          ? h('span', {}, `${firefly.syncs.synced} synced · ${firefly.syncs.failed} failed`)
-          : h('span', {}, 'Sync expenses and categories'),
-        active ? h('span', {}, `${active.categoryCount ?? 0} categories`) : null,
       ),
     ),
   );
@@ -1045,244 +1614,47 @@ function renderOverview(data, recentMessages, recentTransactions) {
       ? recentTransactions.map(overviewTransactionItem)
       : [h('div', { class: 'activity-empty' }, 'No transactions extracted yet.')]),
   );
+  const currency = report?.baseCurrency ?? data.monthly?.baseCurrency ?? state.user?.baseCurrency ?? 'INR';
+  renderTrendChart($('overview-trend'), trend, currency);
+  renderCategoryBars($('overview-category-chart'), report);
 }
 
 async function loadOverview() {
   const stats = $('overview-stats');
   stats.replaceChildren(loadingBlock('Loading overview…'));
+  $('overview-trend').replaceChildren(loadingBlock('Loading chart…'));
+  $('overview-category-chart').replaceChildren(loadingBlock('Loading chart…'));
   $('overview-messages').replaceChildren();
   $('overview-transactions').replaceChildren();
   try {
-    const [overview, messages, transactions] = await Promise.all([
+    const [overview, messages, transactions, reportRes, trendRes] = await Promise.all([
       api('/v1/overview'),
       api('/v1/messages?limit=5'),
       api('/v1/transactions?limit=5'),
+      api('/v1/reports/monthly'),
+      api('/v1/reports/trend?months=6'),
     ]);
-    renderOverview(overview.data, messages.data, transactions.data);
+    if (overview.data.user) {
+      state.user = { ...(state.user ?? {}), ...overview.data.user };
+      renderAccountButton();
+    }
+    renderOverview(overview.data, messages.data, transactions.data, reportRes.data, trendRes.data);
   } catch (err) {
     stats.replaceChildren(errorBlock(err, loadOverview));
+    $('overview-monthly').replaceChildren();
+    $('overview-trend').replaceChildren();
+    $('overview-category-chart').replaceChildren();
     $('overview-messages').replaceChildren();
     $('overview-transactions').replaceChildren();
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Firefly III
-// ---------------------------------------------------------------------------
-
-function renderFireflyInstances(instances) {
-  const tbody = $('firefly-instances-body');
-  if (instances.length === 0) {
-    tbody.replaceChildren(
-      emptyRow(6, 'No Firefly III instance connected', 'Use “Connect instance” to add one and sync its categories.'),
-    );
-    return;
-  }
-  tbody.replaceChildren(
-    ...instances.map((instance) => {
-      const actionButton = (label, action, tone = '') =>
-        h(
-          'button',
-          {
-            class: `btn btn-sm${tone ? ` ${tone}` : ''}`,
-            type: 'button',
-            on: {
-              click: async () => {
-                try {
-                  await api(`/v1/firefly/instances/${encodeURIComponent(instance.id)}/${action}`, { method: 'POST' });
-                  toast(
-                    action === 'activate'
-                      ? 'Instance activated'
-                      : action === 'test'
-                        ? 'Connection OK'
-                        : 'Categories synced',
-                  );
-                  await loadFirefly();
-                } catch (err) {
-                  toast(formatApiError(err), 'error');
-                  await loadFirefly();
-                }
-              },
-            },
-          },
-          label,
-        );
-      return h(
-        'tr',
-        {},
-        h(
-          'td',
-          {},
-          h('div', { class: 'cell-main' }, instance.name),
-          h('div', { class: 'cell-sub mono' }, shortId(instance.id)),
-        ),
-        h('td', { class: 'mono small' }, instance.baseUrl),
-        h('td', {}, instance.sourceAccount),
-        h('td', { class: 'num' }, String(instance.categoryCount ?? 0)),
-        h(
-          'td',
-          {},
-          h('div', { class: 'pill-row' }, instance.isActive ? pill('active', 'success') : pill('inactive', 'neutral')),
-          instance.lastError ? h('div', { class: 'cell-sub danger small' }, instance.lastError) : null,
-        ),
-        h(
-          'td',
-          {},
-          h(
-            'div',
-            { class: 'pill-row actions-row' },
-            instance.isActive ? null : actionButton('Activate', 'activate'),
-            actionButton('Test', 'test'),
-            actionButton('Sync categories', 'sync-categories'),
-            h(
-              'button',
-              {
-                class: 'btn btn-sm btn-danger',
-                type: 'button',
-                on: {
-                  click: async () => {
-                    if (!window.confirm(`Disconnect Firefly III instance “${instance.name}”?`)) return;
-                    try {
-                      await api(`/v1/firefly/instances/${encodeURIComponent(instance.id)}`, { method: 'DELETE' });
-                      toast('Instance removed');
-                      await loadFirefly();
-                    } catch (err) {
-                      toast(formatApiError(err), 'error');
-                    }
-                  },
-                },
-              },
-              'Disconnect',
-            ),
-          ),
-        ),
-      );
-    }),
-  );
-}
-
-async function loadFireflyCategories(instanceId) {
-  const section = $('firefly-categories-section');
-  if (!instanceId) {
-    section.hidden = true;
-    return;
-  }
-  state.firefly.categoriesInstanceId = instanceId;
-  section.hidden = false;
-  $('firefly-categories-title').textContent = 'Synced categories';
-  $('firefly-categories').replaceChildren(loadingBlock('Loading categories…'));
-  try {
-    const payload = await api(`/v1/firefly/instances/${encodeURIComponent(instanceId)}/categories`);
-    if (state.firefly.categoriesInstanceId !== instanceId) return;
-    $('firefly-categories-title').textContent = `Synced categories (${payload.data.length})`;
-    $('firefly-categories').replaceChildren(
-      ...(payload.data.length > 0
-        ? payload.data.map((category) => pill(category.name, 'neutral'))
-        : [h('span', { class: 'muted small' }, 'No categories returned by Firefly III.')]),
-    );
-  } catch (err) {
-    if (state.firefly.categoriesInstanceId !== instanceId) return;
-    $('firefly-categories').replaceChildren(errorBlock(err, () => loadFireflyCategories(instanceId)));
-  }
-}
-
-async function loadFireflySyncs() {
-  const tbody = $('firefly-syncs-body');
-  tbody.replaceChildren(loadingRow(6, 'Loading posted transactions…'));
-  try {
-    const payload = await api('/v1/firefly/syncs');
-    if (payload.data.length === 0) {
-      tbody.replaceChildren(
-        emptyRow(6, 'No posted transactions yet', 'Accepted expenses synced to Firefly III will appear here with their posted details.'),
-      );
-      return;
-    }
-    tbody.replaceChildren(
-      ...payload.data.map((sync) => {
-        const tx = sync.transaction;
-        const posted = sync.payload ?? {};
-        const title = tx?.merchant || posted.description || shortId(sync.transactionId);
-        const sub = tx ? `${humanize(tx.type)} · ${tx.id}` : shortId(sync.transactionId);
-        const amount = tx?.amount ?? posted.amount;
-        const currency = tx?.currency ?? posted.currency_code;
-        const actions = h('div', { class: 'pill-row actions-row' });
-        if (tx) {
-          actions.append(
-            h('button', { class: 'btn btn-sm', type: 'button', on: { click: () => openEditTransaction(tx) } }, 'Edit'),
-            h(
-              'button',
-              { class: 'btn btn-sm btn-danger', type: 'button', on: { click: () => deleteTransaction(tx.id) } },
-              'Delete',
-            ),
-          );
-        }
-        if (sync.status === 'failed') {
-          actions.append(
-            h(
-              'button',
-              {
-                class: 'btn btn-sm',
-                type: 'button',
-                on: {
-                  click: async () => {
-                    try {
-                      await api(`/v1/transactions/${encodeURIComponent(sync.transactionId)}/firefly-sync`, {
-                        method: 'POST',
-                      });
-                      toast('Firefly sync retried');
-                      await loadFireflySyncs();
-                    } catch (err) {
-                      toast(formatApiError(err), 'error');
-                    }
-                  },
-                },
-              },
-              'Retry',
-            ),
-          );
-        }
-        return h(
-          'tr',
-          {},
-          h('td', {}, h('div', { class: 'cell-main' }, title), h('div', { class: 'cell-sub mono' }, sub)),
-          h('td', { class: 'mono small' }, sync.fireflyTransactionId ? `#${sync.fireflyTransactionId}` : '—'),
-          h('td', { class: 'amount-cell' }, amount ? `${amount} ${currency ?? ''}`.trim() : '—'),
-          h(
-            'td',
-            {},
-            h('div', { class: 'pill-row' }, pillFor(sync.status, FIREFLY_SYNC_TONES)),
-            sync.error ? h('div', { class: 'cell-sub danger' }, sync.error) : null,
-          ),
-          h('td', { class: 'nowrap muted small' }, formatShort(sync.updatedAt)),
-          h('td', {}, actions),
-        );
-      }),
-    );
-  } catch (err) {
-    tbody.replaceChildren(h('tr', {}, h('td', { colspan: '6' }, errorBlock(err, () => loadFireflySyncs()))));
-  }
-}
-
-async function loadFirefly() {
-  const tbody = $('firefly-instances-body');
-  tbody.replaceChildren(loadingRow(6, 'Loading Firefly III instances…'));
-  try {
-    const payload = await api('/v1/firefly/instances');
-    state.firefly.instances = payload.data;
-    renderFireflyInstances(payload.data);
-    const active = payload.data.find((instance) => instance.isActive);
-    await Promise.all([loadFireflyCategories(active?.id ?? null), loadFireflySyncs()]);
-  } catch (err) {
-    tbody.replaceChildren(
-      h('tr', {}, h('td', { colspan: '6' }, errorBlock(err, () => loadFirefly()))),
-    );
-    $('firefly-categories-section').hidden = true;
   }
 }
 
 function openEditTransaction(transaction) {
   editingTransactionId = transaction.id;
   $('transaction-edit-error').hidden = true;
+  $('edit-type').value = transaction.type ?? 'expense';
+  $('edit-tags').value = (transaction.tags ?? []).join(', ');
+  $('edit-notes').value = transaction.notes ?? '';
   $('edit-merchant').value = transaction.merchant ?? '';
   $('edit-reference').value = transaction.reference ?? '';
   $('edit-amount').value = transaction.amount ?? '';
@@ -1313,6 +1685,12 @@ async function submitEditTransaction(event) {
     category: optional($('edit-category').value),
     account: optional($('edit-account').value),
     cardLast4: optional($('edit-card-last4').value),
+    type: $('edit-type').value,
+    notes: optional($('edit-notes').value),
+    tags: $('edit-tags')
+      .value.split(',')
+      .map((tag) => tag.trim())
+      .filter(Boolean),
   };
   const submitButton = $('transaction-edit-submit');
   const originalLabel = submitButton.textContent;
@@ -1321,14 +1699,12 @@ async function submitEditTransaction(event) {
   try {
     const result = await api(`/v1/transactions/${encodeURIComponent(id)}`, { method: 'PATCH', body: payload });
     $('transaction-edit-dialog').close();
-    const sync = result.data.fireflySync;
-    if (sync?.status === 'failed') toast('Saved locally — Firefly III sync failed', 'error');
-    else if (sync?.status === 'synced') toast('Transaction updated and synced to Firefly III');
-    else toast('Transaction updated');
+    toast('Transaction updated');
     if ($('transaction-dialog').open) await refreshTransactionDetail(id);
-    if (state.tab === 'firefly') await loadFirefly();
-    else if (state.tab === 'transactions') await loadTransactions();
+    if (state.tab === 'transactions') await loadTransactions();
     else if (state.tab === 'overview') await loadOverview();
+    else if (state.tab === 'budgets') await loadBudgets();
+    else if (state.tab === 'reports') await loadReports();
     else await loadMessages();
   } catch (err) {
     errorBox.textContent = formatApiError(err);
@@ -1340,62 +1716,20 @@ async function submitEditTransaction(event) {
 }
 
 async function deleteTransaction(id) {
-  if (
-    !window.confirm(
-      'Delete this transaction? If it was posted to Firefly III, the Firefly entry will be deleted too.',
-    )
-  ) {
+  if (!window.confirm('Delete this transaction?')) {
     return;
   }
   try {
-    const result = await api(`/v1/transactions/${encodeURIComponent(id)}`, { method: 'DELETE' });
-    toast(result.data?.fireflyDeleted ? 'Deleted locally and in Firefly III' : 'Transaction deleted');
+    await api(`/v1/transactions/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    toast('Transaction deleted');
     if ($('transaction-dialog').open) $('transaction-dialog').close();
-    if (state.tab === 'firefly') await loadFirefly();
-    else if (state.tab === 'transactions') await loadTransactions();
+    if (state.tab === 'transactions') await loadTransactions();
     else if (state.tab === 'overview') await loadOverview();
+    else if (state.tab === 'budgets') await loadBudgets();
+    else if (state.tab === 'reports') await loadReports();
     else await loadMessages();
   } catch (err) {
     toast(formatApiError(err), 'error');
-  }
-}
-
-function openFireflyDialog() {
-  $('firefly-error').hidden = true;
-  $('firefly-dialog').showModal();
-  $('firefly-name').focus();
-}
-
-async function submitFirefly(event) {
-  event.preventDefault();
-  const form = $('firefly-form');
-  if (!form.reportValidity()) return;
-  const errorBox = $('firefly-error');
-  errorBox.hidden = true;
-  const submitButton = $('firefly-submit');
-  const originalLabel = submitButton.textContent;
-  submitButton.disabled = true;
-  submitButton.textContent = 'Connecting…';
-  try {
-    const payload = await api('/v1/firefly/instances', {
-      method: 'POST',
-      body: {
-        name: $('firefly-name').value.trim(),
-        baseUrl: $('firefly-base-url').value.trim(),
-        token: $('firefly-token').value.trim(),
-        sourceAccount: $('firefly-source-account').value.trim(),
-      },
-    });
-    $('firefly-dialog').close();
-    form.reset();
-    toast(`Connected — ${payload.meta?.categoriesSynced ?? 0} categories synced`);
-    await loadFirefly();
-  } catch (err) {
-    errorBox.textContent = formatApiError(err);
-    errorBox.hidden = false;
-  } finally {
-    submitButton.disabled = false;
-    submitButton.textContent = originalLabel;
   }
 }
 
@@ -1471,13 +1805,1751 @@ async function submitIngest(event) {
 }
 
 // ---------------------------------------------------------------------------
-// API key dialog
+// Auth
 // ---------------------------------------------------------------------------
 
-function openApiKeyDialog() {
-  $('api-key-input').value = getApiKey();
-  $('api-key-dialog').showModal();
-  $('api-key-input').focus();
+function renderAccountButton() {
+  const button = $('account-btn');
+  if (!button) return;
+  button.textContent = state.user ? state.user.displayName || state.user.email : 'Sign in';
+}
+
+function redirectToLogin({ expired = false } = {}) {
+  if (location.pathname === '/login' || location.pathname === '/signup') return;
+  const current = `${location.pathname}${location.search}${location.hash}`;
+  const params = new URLSearchParams({ next: current });
+  if (expired) params.set('reason', 'session');
+  location.replace(`/login?${params.toString()}`);
+}
+
+async function logout() {
+  try {
+    await api('/v1/auth/logout', { method: 'POST', silentAuth: true });
+  } catch {
+    // Session may already be gone; still send the user to login.
+  }
+  state.user = null;
+  renderAccountButton();
+  location.replace('/login?logged_out=1');
+}
+
+// ---------------------------------------------------------------------------
+// Categories
+// ---------------------------------------------------------------------------
+
+function categoryName(slug) {
+  if (!slug) return 'Uncategorized';
+  return state.categories.find((category) => category.slug === slug)?.name ?? humanize(slug);
+}
+
+function fillCategorySelect(select, { includeEmpty = false, emptyLabel = 'Uncategorized' } = {}) {
+  if (!select) return;
+  const current = select.value;
+  const options = [];
+  if (includeEmpty) options.push(h('option', { value: '' }, emptyLabel));
+  for (const category of state.categories) {
+    options.push(h('option', { value: category.slug }, category.name));
+  }
+  select.replaceChildren(...options);
+  if (current && [...select.options].some((option) => option.value === current)) select.value = current;
+}
+
+function applyCategorySelects() {
+  fillCategorySelect($('transactions-category'), { includeEmpty: true, emptyLabel: 'All categories' });
+  fillCategorySelect($('create-category'), { includeEmpty: true });
+  fillCategorySelect($('recurring-category'), { includeEmpty: true });
+  fillCategorySelect($('budget-category'), { includeEmpty: true, emptyLabel: 'Select category' });
+}
+
+async function loadCategories({ page = null, resetPage = false, silent = false, limit = null } = {}) {
+  const collection = state.categoriesPage;
+  if (limit !== null) {
+    collection.limit = limit;
+    collection.page = 1;
+    collection.totalPages = 1;
+    collection.total = null;
+  } else if (resetPage) {
+    collection.page = 1;
+    collection.totalPages = 1;
+    collection.total = null;
+  } else if (page !== null) {
+    collection.page = page;
+  }
+  collection.loading = true;
+  const requestId = ++collection.requestId;
+  try {
+    const [optionsPayload, pagePayload] = await Promise.all([
+      api('/v1/categories?limit=100', { silentAuth: true }),
+      api(`/v1/categories?limit=${collection.limit}&page=${collection.page}`, { silentAuth: true }),
+    ]);
+    if (requestId !== collection.requestId) return;
+    state.categories = optionsPayload.data;
+    applyCategorySelects();
+    collection.items = pagePayload.data;
+    collection.page = pagePayload.pagination?.page ?? collection.page;
+    collection.totalPages = pagePayload.pagination?.totalPages ?? 1;
+    collection.total = pagePayload.pagination?.total ?? null;
+    collection.limit = pagePayload.pagination?.limit ?? collection.limit;
+    collection.loading = false;
+    if (state.tab === 'categories') renderCategories();
+  } catch (err) {
+    if (requestId !== collection.requestId) return;
+    collection.loading = false;
+    if (!silent) {
+      $('categories-body').replaceChildren(h('tr', {}, h('td', { colspan: '5' }, errorBlock(err, () => loadCategories()))));
+      $('categories-count').textContent = '';
+      $('categories-pager').hidden = true;
+    }
+  }
+}
+
+function renderCategories() {
+  const tbody = $('categories-body');
+  const { items } = state.categoriesPage;
+  setListCount('categories-count', state.categoriesPage, items.length);
+  renderPager(
+    'categories-pager',
+    state.categoriesPage,
+    (page) => loadCategories({ page }),
+    (limit) => loadCategories({ limit, resetPage: true }),
+  );
+  if (items.length === 0) {
+    tbody.replaceChildren(emptyRow(5, 'No categories yet', 'Add a category to organize transactions and budgets.'));
+    return;
+  }
+  tbody.replaceChildren(
+    ...items.map((category) =>
+      h(
+        'tr',
+        {},
+        h('td', {}, h('span', { class: 'cell-main' }, category.name)),
+        h('td', { class: 'mono small' }, category.slug),
+        h('td', {}, category.isSystem ? pill('system', 'neutral') : pill('custom', 'neutral')),
+        h('td', { class: 'nowrap muted small' }, formatShort(category.createdAt)),
+        h(
+          'td',
+          {},
+          h(
+            'div',
+            { class: 'pill-row actions-row' },
+            category.isSystem
+              ? null
+              : h(
+                  'button',
+                  {
+                    class: 'btn btn-sm',
+                    type: 'button',
+                    on: {
+                      click: async () => {
+                        const next = window.prompt('Rename category', category.name);
+                        if (next === null || !next.trim() || next.trim() === category.name) return;
+                        try {
+                          await api(`/v1/categories/${encodeURIComponent(category.id)}`, {
+                            method: 'PATCH',
+                            body: { name: next.trim() },
+                          });
+                          toast('Category renamed');
+                          await loadCategories();
+                          if (state.tab === 'categories') renderCategories();
+                        } catch (err) {
+                          toast(formatApiError(err), 'error');
+                        }
+                      },
+                    },
+                  },
+                  'Rename',
+                ),
+            category.isSystem
+              ? null
+              : h(
+                  'button',
+                  {
+                    class: 'btn btn-sm btn-danger',
+                    type: 'button',
+                    on: {
+                      click: async () => {
+                        if (!window.confirm(`Delete "${category.name}"? Transactions will be uncategorized and its budgets removed.`)) return;
+                        try {
+                          await api(`/v1/categories/${encodeURIComponent(category.id)}`, { method: 'DELETE' });
+                          toast('Category deleted');
+                          await loadCategories();
+                          if (state.tab === 'categories') renderCategories();
+                        } catch (err) {
+                          toast(formatApiError(err), 'error');
+                        }
+                      },
+                    },
+                  },
+                  'Delete',
+                ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+function openCategoryDialog() {
+  $('category-error').hidden = true;
+  $('category-form').reset();
+  $('category-dialog').showModal();
+  $('category-name').focus();
+}
+
+async function submitCategory(event) {
+  event.preventDefault();
+  const form = $('category-form');
+  if (!form.reportValidity()) return;
+  const errorBox = $('category-error');
+  errorBox.hidden = true;
+  try {
+    await api('/v1/categories', { method: 'POST', body: { name: $('category-name').value.trim() } });
+    $('category-dialog').close();
+    toast('Category created');
+    await loadCategories({ resetPage: true });
+  } catch (err) {
+    errorBox.textContent = formatApiError(err);
+    errorBox.hidden = false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Budgets
+// ---------------------------------------------------------------------------
+
+function currentMonthKey() {
+  const now = new Date();
+  return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+function ensureMonthInput(id) {
+  const input = $(id);
+  if (!input.value) input.value = currentMonthKey();
+  return input.value;
+}
+
+function alertMessage(alert, currency) {
+  if (!currency || alert.spentMinor == null || alert.amountMinor == null) return alert.message;
+  const name = alert.categoryName ?? categoryName(alert.categorySlug);
+  if (alert.status === 'exceeded') {
+    return `${name} is over budget (${alert.percentUsed}%): ${formatMoney(alert.spentMinor, currency)} spent of ${formatMoney(alert.amountMinor, currency)}`;
+  }
+  return `${name} is at ${alert.percentUsed}% of its ${formatMoney(alert.amountMinor, currency)} budget`;
+}
+
+function renderAlerts(container, alerts, currency) {
+  if (!alerts || alerts.length === 0) {
+    container.replaceChildren();
+    return;
+  }
+  container.replaceChildren(
+    ...alerts.map((alert) =>
+      h(
+        'div',
+        { class: `alert-item${alert.status === 'exceeded' ? ' alert-exceeded' : ''}` },
+        h('span', {}, alertMessage(alert, currency)),
+        pill(alert.status, alert.status === 'exceeded' ? 'danger' : 'warning'),
+      ),
+    ),
+  );
+}
+
+function summaryCards(entries) {
+  return entries.map(([label, value, sub]) =>
+    h(
+      'div',
+      { class: 'monthly-card' },
+      h('span', { class: 'label' }, label),
+      h('span', { class: 'value' }, value),
+      sub ? h('span', { class: 'small muted' }, sub) : null,
+    ),
+  );
+}
+
+async function loadBudgets({ page = null, resetPage = false, silent = false, limit = null } = {}) {
+  const month = ensureMonthInput('budgets-month');
+  const collection = state.budgets;
+  if (limit !== null) {
+    collection.limit = limit;
+    collection.page = 1;
+    collection.totalPages = 1;
+    collection.total = null;
+  } else if (resetPage) {
+    collection.page = 1;
+    collection.totalPages = 1;
+    collection.total = null;
+  } else if (page !== null) {
+    collection.page = page;
+  }
+  collection.month = month;
+  collection.loading = true;
+  const requestId = ++collection.requestId;
+  const tbody = $('budgets-body');
+  if (!silent) {
+    collection.items = [];
+    tbody.replaceChildren(loadingRow(7, 'Loading budgets…'));
+    renderPager(
+      'budgets-pager',
+      collection,
+      (nextPage) => loadBudgets({ page: nextPage }),
+      (limit) => loadBudgets({ limit, resetPage: true }),
+    );
+  }
+  try {
+    const payload = await api(
+      `/v1/budgets?month=${encodeURIComponent(month)}&limit=${collection.limit}&page=${collection.page}`,
+    );
+    if (requestId !== collection.requestId) return;
+    collection.items = payload.data;
+    collection.meta = payload.meta;
+    collection.page = payload.pagination?.page ?? collection.page;
+    collection.totalPages = payload.pagination?.totalPages ?? 1;
+    collection.total = payload.pagination?.total ?? null;
+    collection.limit = payload.pagination?.limit ?? collection.limit;
+    collection.loading = false;
+    renderBudgets();
+  } catch (err) {
+    if (requestId !== collection.requestId) return;
+    collection.loading = false;
+    tbody.replaceChildren(h('tr', {}, h('td', { colspan: '7' }, errorBlock(err, loadBudgets))));
+    $('budgets-summary').replaceChildren();
+    $('budgets-alerts').replaceChildren();
+    $('budgets-count').textContent = '';
+    $('budgets-pager').hidden = true;
+  }
+}
+
+function renderBudgets() {
+  const { month, items, meta } = state.budgets;
+  const base = meta?.baseCurrency ?? state.user?.baseCurrency ?? '';
+  $('budgets-summary').replaceChildren(
+    ...summaryCards([
+      ['Total budget', formatMoney(meta?.totalBudgetMinor ?? 0, base), formatMonthLong(month)],
+      ['Spent against budgets', formatMoney(meta?.totalSpentMinor ?? 0, base), null],
+      ['Remaining', formatMoney(meta?.totalRemainingMinor ?? 0, base), null],
+      ['Alerts', String(meta?.alerts?.length ?? 0), meta?.alerts?.length ? 'At or over threshold' : 'All budgets on track'],
+    ]),
+  );
+  renderAlerts($('budgets-alerts'), meta?.alerts ?? [], base);
+  const tbody = $('budgets-body');
+  setListCount('budgets-count', state.budgets, items.length);
+  renderPager(
+    'budgets-pager',
+    state.budgets,
+    (page) => loadBudgets({ page }),
+    (limit) => loadBudgets({ limit, resetPage: true }),
+  );
+  if (items.length === 0) {
+    tbody.replaceChildren(emptyRow(7, 'No budgets for this month', 'Use “Add budget” to set a recurring monthly category limit.'));
+    return;
+  }
+  tbody.replaceChildren(
+    ...items.map((budget) => {
+      const width = Math.min(100, Math.max(0, budget.percentUsed));
+      return h(
+        'tr',
+        {},
+        h(
+          'td',
+          {},
+          h('div', { class: 'cell-main' }, budget.categoryName ?? categoryName(budget.categorySlug)),
+          budget.isOverride ? h('div', { class: 'cell-sub' }, 'month override') : null,
+        ),
+        h(
+          'td',
+          { class: 'num' },
+          h('div', {}, formatMoney(budget.amountMinor, base)),
+          h('div', { class: 'cell-sub' }, `alert @ ${budget.alertThresholdPct}%`),
+        ),
+        h('td', { class: 'num' }, formatMoney(budget.spentMinor, base)),
+        h('td', { class: 'num' }, formatMoney(budget.remainingMinor, base)),
+        h(
+          'td',
+          {},
+          h(
+            'div',
+            { class: 'budget-cell' },
+            h(
+              'div',
+              { class: 'budget-progress', title: `${budget.percentUsed}% used` },
+              h('span', { class: budget.status, style: { width: `${width}%` } }),
+            ),
+            h('span', { class: 'small muted' }, `${budget.percentUsed}% used`),
+          ),
+        ),
+        h('td', {}, pill(budget.status, budget.status === 'exceeded' ? 'danger' : budget.status === 'warning' ? 'warning' : 'success')),
+        h(
+          'td',
+          {},
+          h(
+            'div',
+            { class: 'pill-row actions-row' },
+            h('button', { class: 'btn btn-sm', type: 'button', on: { click: () => openBudgetDialog(budget) } }, 'Edit'),
+            h(
+              'button',
+              {
+                class: 'btn btn-sm',
+                type: 'button',
+                on: {
+                  click: async () => {
+                    const answer = window.prompt(`Limit for ${formatMonthLong(month)} (leave blank to remove override)`, budget.amount);
+                    if (answer === null) return;
+                    try {
+                      if (!answer.trim()) {
+                        await api(`/v1/budgets/${encodeURIComponent(budget.id)}/overrides/${encodeURIComponent(month)}`, {
+                          method: 'DELETE',
+                        });
+                        toast('Override removed');
+                      } else {
+                        await api(`/v1/budgets/${encodeURIComponent(budget.id)}/overrides/${encodeURIComponent(month)}`, {
+                          method: 'PUT',
+                          body: { amount: answer.trim() },
+                        });
+                        toast('Monthly override saved');
+                      }
+                      await loadBudgets();
+                    } catch (err) {
+                      toast(formatApiError(err), 'error');
+                    }
+                  },
+                },
+              },
+              'Override',
+            ),
+            h(
+              'button',
+              {
+                class: 'btn btn-sm btn-danger',
+                type: 'button',
+                on: {
+                  click: async () => {
+                    if (!window.confirm(`Delete budget for ${budget.categoryName ?? budget.categorySlug}?`)) return;
+                    try {
+                      await api(`/v1/budgets/${encodeURIComponent(budget.id)}`, { method: 'DELETE' });
+                      toast('Budget deleted');
+                      await loadBudgets();
+                    } catch (err) {
+                      toast(formatApiError(err), 'error');
+                    }
+                  },
+                },
+              },
+              'Delete',
+            ),
+          ),
+        ),
+      );
+    }),
+  );
+}
+
+function openBudgetDialog(budget = null) {
+  editingBudgetId = budget?.id ?? null;
+  $('budget-error').hidden = true;
+  $('budget-form').reset();
+  $('budget-title').textContent = budget ? 'Edit budget' : 'Add monthly budget';
+  fillCategorySelect($('budget-category'), { includeEmpty: true, emptyLabel: 'Select category' });
+  if (budget) {
+    $('budget-category').value = budget.categorySlug;
+    $('budget-amount').value = budget.amount;
+    $('budget-threshold').value = budget.alertThresholdPct;
+  }
+  $('budget-dialog').showModal();
+  $('budget-amount').focus();
+}
+
+async function submitBudget(event) {
+  event.preventDefault();
+  const form = $('budget-form');
+  if (!form.reportValidity()) return;
+  const errorBox = $('budget-error');
+  errorBox.hidden = true;
+  const payload = {
+    category: $('budget-category').value,
+    amount: $('budget-amount').value.trim(),
+    alertThresholdPct: Number($('budget-threshold').value),
+  };
+  try {
+    if (editingBudgetId) {
+      await api(`/v1/budgets/${encodeURIComponent(editingBudgetId)}`, { method: 'PATCH', body: payload });
+      toast('Budget updated');
+    } else {
+      await api('/v1/budgets', { method: 'POST', body: payload });
+      toast('Budget created');
+    }
+    $('budget-dialog').close();
+    await loadBudgets();
+  } catch (err) {
+    errorBox.textContent = formatApiError(err);
+    errorBox.hidden = false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Charts
+// ---------------------------------------------------------------------------
+
+function svgEl(tag, attrs = {}, ...children) {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (value === null || value === undefined || value === false) continue;
+    el.setAttribute(key, String(value));
+  }
+  appendChildren(el, children);
+  return el;
+}
+
+function currencyFractionDigits(currency) {
+  try {
+    return new Intl.NumberFormat(undefined, { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2;
+  } catch {
+    return 2;
+  }
+}
+
+function formatNumberMinor(minor, currency) {
+  const digits = currencyFractionDigits(currency);
+  const major = minor / 10 ** digits;
+  try {
+    return new Intl.NumberFormat(undefined, {
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    }).format(major);
+  } catch {
+    const [whole, fraction] = major.toFixed(digits).split('.');
+    const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    return fraction ? `${grouped}.${fraction}` : grouped;
+  }
+}
+
+function formatMoney(minor, currency, { compact = false } = {}) {
+  const major = minor / 10 ** currencyFractionDigits(currency);
+  try {
+    return new Intl.NumberFormat(undefined, {
+      style: 'currency',
+      currency,
+      notation: compact ? 'compact' : 'standard',
+      maximumFractionDigits: compact ? 1 : 2,
+    }).format(major);
+  } catch {
+    return compact ? `${major.toFixed(0)} ${currency}` : `${formatNumberMinor(minor, currency)} ${currency}`;
+  }
+}
+
+function chartEmpty(message) {
+  return h('div', { class: 'chart-empty muted small' }, message);
+}
+
+function chartMonthLabel(month) {
+  return formatMonthLong(month);
+}
+
+function niceCeil(value) {
+  if (!Number.isFinite(value) || value <= 0) return 1;
+  const magnitude = 10 ** Math.floor(Math.log10(value));
+  const normalized = value / magnitude;
+  const step = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10;
+  return step * magnitude;
+}
+
+function renderTrendChart(container, trend, currency, { showBudget = false } = {}) {
+  if (!Array.isArray(trend) || trend.length === 0) {
+    container.replaceChildren(chartEmpty('No trend data yet.'));
+    return;
+  }
+  const maxBudget = showBudget
+    ? Math.max(0, ...trend.map((point) => Math.max(0, point.budgetMinor ?? 0)))
+    : 0;
+  const maxRaw = Math.max(1, ...trend.map((point) => Math.abs(point.spendingMinor)), maxBudget);
+  if (maxRaw <= 1 && trend.every((point) => point.spendingMinor === 0) && maxBudget === 0) {
+    container.replaceChildren(chartEmpty('No accepted spending in this period.'));
+    return;
+  }
+
+  const availableWidth = Math.max(280, (container.clientWidth || 640) - 32);
+  const width = Math.min(showBudget ? 880 : 640, availableWidth);
+  const compact = width < 480;
+  const height = showBudget ? (compact ? 230 : 280) : compact ? 220 : 250;
+  const left = compact ? 54 : 64;
+  const right = 14;
+  const top = 18;
+  const bottom = 38;
+  const plotWidth = width - left - right;
+  const plotHeight = height - top - bottom;
+  const maxValue = niceCeil(maxRaw);
+  const svg = svgEl('svg', {
+    viewBox: `0 0 ${width} ${height}`,
+    class: 'chart-svg',
+    role: 'img',
+    'aria-label': `Monthly spending${showBudget ? ' versus budget' : ''} over ${trend.length} months in ${currency}`,
+  });
+
+  for (let tick = 0; tick <= 4; tick++) {
+    const value = (maxValue * tick) / 4;
+    const y = top + plotHeight * (1 - tick / 4);
+    svg.append(
+      svgEl('line', { x1: left, x2: width - right, y1: y, y2: y, class: 'chart-grid-line' }),
+      svgEl(
+        'text',
+        { x: left - 9, y: y + 3, class: 'chart-axis-label', 'text-anchor': 'end' },
+        formatMoney(value, currency, { compact: true }),
+      ),
+    );
+  }
+
+  const groupWidth = plotWidth / trend.length;
+  const barWidth = Math.min(30, Math.max(8, groupWidth * 0.45));
+  const showAllLabels = trend.length <= (compact ? 4 : 6);
+  const labelIndices = new Set();
+  if (showAllLabels) {
+    for (let index = 0; index < trend.length; index += 1) labelIndices.add(index);
+  } else {
+    for (let index = 0; index < trend.length; index += 2) labelIndices.add(index);
+    labelIndices.add(trend.length - 1);
+    if (trend.length % 2 === 0) labelIndices.delete(trend.length - 2);
+  }
+  trend.forEach((point, index) => {
+    const center = left + groupWidth * (index + 0.5);
+    const label = chartMonthLabel(point.month);
+    const value = point.spendingMinor;
+    const magnitude = Math.abs(value);
+    const barHeight = magnitude > 0 ? Math.max(2, (magnitude / maxValue) * plotHeight) : 0;
+    if (barHeight > 0) {
+      svg.append(
+        svgEl(
+          'rect',
+          {
+            x: center - barWidth / 2,
+            y: top + plotHeight - barHeight,
+            width: barWidth,
+            height: barHeight,
+            rx: 3,
+            class: 'chart-bar',
+          },
+          svgEl('title', {}, `${label} · Spending: ${formatMoney(value, currency)}`),
+        ),
+      );
+    }
+    if (labelIndices.has(index)) {
+      svg.append(
+        svgEl(
+          'text',
+          { x: center, y: top + plotHeight + 22, class: 'chart-axis-label', 'text-anchor': 'middle' },
+          label,
+        ),
+      );
+    }
+  });
+
+  if (showBudget && maxBudget > 0) {
+    const points = trend.map((point, index) => {
+      const center = left + groupWidth * (index + 0.5);
+      const value = Math.max(0, point.budgetMinor ?? 0);
+      return { x: center, y: top + plotHeight * (1 - value / maxValue), value };
+    });
+    svg.append(
+      svgEl('polyline', {
+        points: points.map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(' '),
+        class: 'chart-budget-line',
+      }),
+    );
+    points.forEach((point, index) => {
+      if (point.value <= 0) return;
+      svg.append(
+        svgEl(
+          'circle',
+          { cx: point.x, cy: point.y, r: 3, class: 'chart-budget-dot' },
+          svgEl(
+            'title',
+            {},
+            `${chartMonthLabel(trend[index].month)} · Budget: ${formatMoney(point.value, currency)}`,
+          ),
+        ),
+      );
+    });
+  }
+
+  svg.append(
+    svgEl('line', {
+      x1: left,
+      x2: width - right,
+      y1: top + plotHeight,
+      y2: top + plotHeight,
+      class: 'chart-axis-line',
+    }),
+  );
+  container.replaceChildren(svg);
+}
+
+function renderCategoryBars(container, report) {
+  const currency = report?.baseCurrency ?? 'INR';
+  const categories = (report?.byCategory ?? [])
+    .filter((item) => item.spendingMinor > 0)
+    .sort((a, b) => b.spendingMinor - a.spendingMinor);
+  if (categories.length === 0) {
+    container.replaceChildren(chartEmpty('No spending this month.'));
+    return;
+  }
+
+  const slices = categories.slice(0, 5).map((item) => ({
+    name: item.categoryName || 'Uncategorized',
+    minor: item.spendingMinor,
+  }));
+  const otherMinor = categories.slice(5).reduce((sum, item) => sum + item.spendingMinor, 0);
+  if (otherMinor > 0) slices.push({ name: 'Other', minor: otherMinor });
+  const total = slices.reduce((sum, item) => sum + item.minor, 0);
+  if (total <= 0) {
+    container.replaceChildren(chartEmpty('No spending this month.'));
+    return;
+  }
+
+  const width = 420;
+  const rowHeight = 42;
+  const height = slices.length * rowHeight;
+  const svg = svgEl('svg', {
+    viewBox: `0 0 ${width} ${height}`,
+    class: 'chart-svg',
+    role: 'img',
+    'aria-label': `Spending by category in ${currency}`,
+  });
+
+  slices.forEach((slice, index) => {
+    const percent = Math.round((slice.minor / total) * 100);
+    const barWidth = Math.max(4, (slice.minor / total) * width);
+    const y = index * rowHeight;
+    const label = slice.name.length > 22 ? `${slice.name.slice(0, 21)}…` : slice.name;
+    svg.append(
+      svgEl(
+        'g',
+        { class: 'category-bar-row' },
+        svgEl('title', {}, `${slice.name}: ${formatMoney(slice.minor, currency)} (${percent}%)`),
+        svgEl('text', { x: 0, y: y + 12, class: 'category-bar-name' }, label),
+        svgEl(
+          'text',
+          { x: width, y: y + 12, class: 'category-bar-value', 'text-anchor': 'end' },
+          `${formatMoney(slice.minor, currency)} · ${percent}%`,
+        ),
+        svgEl('rect', { x: 0, y: y + 20, width, height: 6, rx: 3, class: 'category-bar-track' }),
+        svgEl('rect', { x: 0, y: y + 20, width: barWidth, height: 6, rx: 3, class: 'category-bar-fill' }),
+      ),
+    );
+  });
+
+  container.replaceChildren(svg);
+}
+
+// ---------------------------------------------------------------------------
+// Reports
+// ---------------------------------------------------------------------------
+
+function formatMonthLong(month) {
+  const [year, monthNumber] = month.split('-').map(Number);
+  try {
+    return new Intl.DateTimeFormat('en-US', {
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'UTC',
+    }).format(new Date(Date.UTC(year, monthNumber - 1, 1)));
+  } catch {
+    return month;
+  }
+}
+
+function formatMonthSelect(month) {
+  const [year, monthNumber] = month.split('-').map(Number);
+  try {
+    return new Intl.DateTimeFormat(undefined, {
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'UTC',
+    }).format(new Date(Date.UTC(year, monthNumber - 1, 1)));
+  } catch {
+    return month;
+  }
+}
+
+function clientPercentChange(current, previous) {
+  if (previous === 0) return null;
+  return Math.round(((current - previous) / Math.abs(previous)) * 1000) / 10;
+}
+
+function reportEmpty(title, hint) {
+  return h(
+    'div',
+    { class: 'report-empty' },
+    h('div', { class: 'empty-title' }, title),
+    h('div', { class: 'muted small' }, hint),
+  );
+}
+
+function reportDelta(changePct, previousMonth, nullLabel = 'No prior comparison') {
+  if (changePct === null || changePct === undefined) {
+    return h('span', { class: 'report-delta delta-flat' }, nullLabel);
+  }
+  const previousLabel = formatMonthLong(previousMonth);
+  if (changePct === 0) {
+    return h(
+      'span',
+      { class: 'report-delta delta-flat', title: `Compared with ${previousLabel}` },
+      `No change vs ${previousLabel}`,
+    );
+  }
+  const up = changePct > 0;
+  return h(
+    'span',
+    { class: `report-delta ${up ? 'delta-up' : 'delta-down'}`, title: `Compared with ${previousLabel}` },
+    `${up ? '↑' : '↓'} ${Math.abs(changePct)}% vs ${previousLabel}`,
+  );
+}
+
+function reportRow({ name, amount, progressPct, progressClass = '', metaLeft, metaRight = null }) {
+  const width = Math.min(100, Math.max(0, progressPct));
+  return h(
+    'div',
+    { class: 'report-row' },
+    h(
+      'div',
+      { class: 'report-row-head' },
+      h('span', { class: 'report-row-name' }, name),
+      h('span', { class: 'report-row-amount' }, amount),
+    ),
+    h(
+      'div',
+      { class: 'report-progress' },
+      h('span', { class: progressClass, style: { width: `${width}%` } }),
+    ),
+    h('div', { class: 'report-row-meta' }, h('span', {}, metaLeft), metaRight),
+  );
+}
+
+function renderReportStats(container, report) {
+  const summary = report.summary;
+  const base = report.baseCurrency;
+  const budgetWidth = Math.min(100, Math.max(0, summary.budgetPercentUsed));
+  const budgetClass =
+    summary.budgetPercentUsed > 100
+      ? 'exceeded'
+      : summary.budgetPercentUsed >= 80
+        ? 'warning'
+        : '';
+  container.replaceChildren(
+    h(
+      'div',
+      { class: 'report-stat' },
+      h('span', { class: 'label' }, 'Total spent'),
+      h('span', { class: 'value' }, formatMoney(summary.spendingMinor, base)),
+      reportDelta(
+        summary.changePct,
+        report.previousMonth,
+        summary.previousSpendingMinor === 0 ? 'No prior-month spending' : 'No prior comparison',
+      ),
+    ),
+    h(
+      'div',
+      { class: 'report-stat' },
+      h('span', { class: 'label' }, 'Average per day'),
+      h('span', { class: 'value' }, formatMoney(summary.averagePerDayMinor, base)),
+      h(
+        'span',
+        { class: 'small muted' },
+        report.elapsedDays > 0
+          ? `${report.elapsedDays} day${report.elapsedDays === 1 ? '' : 's'} elapsed`
+          : 'Future month',
+      ),
+    ),
+    h(
+      'div',
+      { class: 'report-stat' },
+      h('span', { class: 'label' }, 'Budget used'),
+      h(
+        'span',
+        { class: 'value' },
+        summary.budgetCount > 0 ? `${summary.budgetPercentUsed}%` : '—',
+      ),
+      summary.budgetCount > 0
+        ? h(
+            'div',
+            { class: 'report-stat-detail' },
+            h(
+              'div',
+              { class: 'report-progress' },
+              h('span', { class: budgetClass, style: { width: `${budgetWidth}%` } }),
+            ),
+            h(
+              'span',
+              { class: 'small muted' },
+              `${formatMoney(summary.budgetRemainingMinor, base)} remaining of ${formatMoney(summary.budgetMinor, base)}`,
+            ),
+          )
+        : h('span', { class: 'small muted' }, 'No budgets set for this month'),
+    ),
+    h(
+      'div',
+      { class: 'report-stat' },
+      h('span', { class: 'label' }, 'Transactions'),
+      h('span', { class: 'value' }, String(summary.transactionCount)),
+      h(
+        'span',
+        { class: 'small muted' },
+        summary.largestCategory
+          ? `${formatMoney(summary.averageTransactionMinor, base)} avg · top: ${summary.largestCategory.categoryName}`
+          : `${formatMoney(summary.averageTransactionMinor, base)} average`,
+      ),
+    ),
+  );
+}
+
+function renderReportBudgets(container, report) {
+  const base = report.baseCurrency;
+  const rows = [...report.budgets]
+    .sort(
+      (a, b) =>
+        (BUDGET_STATUS_PRIORITY[b.status] ?? 0) - (BUDGET_STATUS_PRIORITY[a.status] ?? 0) ||
+        b.percentUsed - a.percentUsed,
+    )
+    .map((budget) => {
+      const over = budget.remainingMinor < 0;
+      const remainingText = over
+        ? `${formatMoney(Math.abs(budget.remainingMinor), base)} over`
+        : `${formatMoney(budget.remainingMinor, base)} left`;
+      return reportRow({
+        name: budget.categoryName ?? budget.categorySlug,
+        amount: h(
+          'span',
+          {},
+          formatMoney(budget.spentMinor, base),
+          h('span', { class: 'muted' }, ` / ${formatMoney(budget.amountMinor, base)}`),
+        ),
+        progressPct: budget.percentUsed,
+        progressClass: budget.status,
+        metaLeft: `${budget.percentUsed}% used · ${remainingText}`,
+        metaRight: pill(
+          BUDGET_STATUS_LABELS[budget.status] ?? budget.status,
+          BUDGET_STATUS_TONES[budget.status] ?? 'neutral',
+        ),
+      });
+    });
+  const unbudgeted =
+    report.summary.unbudgetedCount > 0 || report.summary.unbudgetedMinor !== 0
+      ? h(
+          'div',
+          { class: 'report-unbudgeted' },
+          h('span', { class: 'report-row-name' }, 'Unbudgeted spending'),
+          h(
+            'span',
+            { class: 'report-row-amount' },
+            `${formatMoney(report.summary.unbudgetedMinor, base)} · ${report.summary.unbudgetedCount} txn${report.summary.unbudgetedCount === 1 ? '' : 's'}`,
+          ),
+        )
+      : null;
+  if (rows.length === 0) {
+    container.replaceChildren(
+      reportEmpty('No budgets set for this month', 'Add monthly category limits in Budgets to compare limits with actual spending.'),
+      ...(unbudgeted ? [unbudgeted] : []),
+    );
+    return;
+  }
+  container.replaceChildren(...rows, ...(unbudgeted ? [unbudgeted] : []));
+}
+
+function renderReportCategories(container, report) {
+  const base = report.baseCurrency;
+  const positive = report.byCategory.filter((item) => item.spendingMinor > 0);
+  if (positive.length === 0) {
+    container.replaceChildren(reportEmpty('No spending this month', 'Accepted expenses will appear here.'));
+    return;
+  }
+  const totalPositive = positive.reduce((sum, item) => sum + item.spendingMinor, 0);
+  const rows = positive.slice(0, 7).map((item) =>
+    reportRow({
+      name: item.categoryName || 'Uncategorized',
+      amount: h(
+        'span',
+        {},
+        formatMoney(item.spendingMinor, base),
+        h('span', { class: 'muted' }, ` · ${item.sharePct}%`),
+      ),
+      progressPct: item.sharePct,
+      metaLeft: `${item.count} txn${item.count === 1 ? '' : 's'} · avg ${formatMoney(item.averageMinor, base)}`,
+      metaRight: reportDelta(
+        item.changePct,
+        report.previousMonth,
+        item.previousSpendingMinor === 0 ? 'New this month' : 'No prior comparison',
+      ),
+    }),
+  );
+  const rest = positive.slice(7);
+  if (rest.length > 0) {
+    const restSpending = rest.reduce((sum, item) => sum + item.spendingMinor, 0);
+    const restPrevious = rest.reduce((sum, item) => sum + item.previousSpendingMinor, 0);
+    const restCount = rest.reduce((sum, item) => sum + item.count, 0);
+    const sharePct = totalPositive > 0 ? Math.round((restSpending / totalPositive) * 1000) / 10 : 0;
+    rows.push(
+      reportRow({
+        name: `Other (${rest.length})`,
+        amount: h(
+          'span',
+          {},
+          formatMoney(restSpending, base),
+          h('span', { class: 'muted' }, ` · ${sharePct}%`),
+        ),
+        progressPct: sharePct,
+        metaLeft: `${restCount} txn${restCount === 1 ? '' : 's'}`,
+        metaRight: reportDelta(
+          clientPercentChange(restSpending, restPrevious),
+          report.previousMonth,
+          'New this month',
+        ),
+      }),
+    );
+  }
+  container.replaceChildren(...rows);
+}
+
+function renderReportMerchants(container, report) {
+  const base = report.baseCurrency;
+  const merchants = report.merchants.filter((merchant) => merchant.spendingMinor > 0).slice(0, 6);
+  if (merchants.length === 0) {
+    container.replaceChildren(reportEmpty('No merchants yet', 'Merchant totals appear from accepted expenses.'));
+    return;
+  }
+  container.replaceChildren(
+    ...merchants.map((merchant) =>
+      reportRow({
+        name: merchant.merchant,
+        amount: h(
+          'span',
+          {},
+          formatMoney(merchant.spendingMinor, base),
+          h('span', { class: 'muted' }, ` · ${merchant.sharePct}%`),
+        ),
+        progressPct: merchant.sharePct,
+        metaLeft: `${merchant.count} txn${merchant.count === 1 ? '' : 's'}`,
+      }),
+    ),
+  );
+}
+
+function renderReportDaily(container, report) {
+  const base = report.baseCurrency;
+  const maxDay = Math.max(0, ...report.daily.map((day) => day.spendingMinor));
+  if (maxDay <= 0) {
+    container.replaceChildren(
+      reportEmpty('No spending this month', 'Daily spending will appear as the month fills in.'),
+    );
+    return;
+  }
+  const [year, monthNumber] = report.month.split('-').map(Number);
+  const firstWeekday = (new Date(Date.UTC(year, monthNumber - 1, 1)).getUTCDay() + 6) % 7;
+  const children = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((weekday) =>
+    h('div', { class: 'calendar-weekday' }, weekday),
+  );
+  for (let index = 0; index < firstWeekday; index += 1) {
+    children.push(h('div', { class: 'calendar-day calendar-day-empty', 'aria-hidden': 'true' }));
+  }
+  for (const day of report.daily) {
+    const spend = day.spendingMinor;
+    const intensity =
+      spend > 0 ? Math.min(4, Math.max(1, Math.ceil((spend / maxDay) * 4))) : 0;
+    const dayNumber = Number(day.date.slice(-2));
+    const label = new Intl.DateTimeFormat(undefined, {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      timeZone: 'UTC',
+    }).format(new Date(`${day.date}T00:00:00Z`));
+    const ariaLabel = `${label}: ${formatMoney(spend, base)}${day.count ? `, ${day.count} transaction${day.count === 1 ? '' : 's'}` : ''}`;
+    children.push(
+      h(
+        'div',
+        {
+          class: `calendar-day heat-${intensity}`,
+          title: ariaLabel,
+          'aria-label': ariaLabel,
+        },
+        h('span', { class: 'calendar-day-num' }, String(dayNumber)),
+        spend > 0
+          ? h('span', { class: 'calendar-day-amount' }, formatMoney(spend, base, { compact: true }))
+          : null,
+      ),
+    );
+  }
+  container.replaceChildren(h('div', { class: 'spend-calendar' }, ...children));
+}
+
+function shiftMonthKey(month, delta) {
+  const [year, monthNumber] = month.split('-').map(Number);
+  const date = new Date(Date.UTC(year, monthNumber - 1 + delta, 1));
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+function selectedReportMonth() {
+  return $('reports-month-btn').dataset.month || currentMonthKey();
+}
+
+function syncReportMonthControls(month) {
+  $('reports-month-btn').dataset.month = month;
+  $('reports-month-label').textContent = formatMonthLong(month);
+  $('reports-month-btn').setAttribute('aria-label', `Choose report month: ${formatMonthSelect(month)}`);
+  $('reports-current-month').disabled = month === currentMonthKey();
+}
+
+function renderReportMonthGrid(year, selectedMonth) {
+  $('reports-year-label').textContent = String(year);
+  const current = currentMonthKey();
+  const shortMonth = new Intl.DateTimeFormat(undefined, { month: 'short', timeZone: 'UTC' });
+  const cells = [];
+  for (let monthNumber = 1; monthNumber <= 12; monthNumber += 1) {
+    const key = `${year}-${String(monthNumber).padStart(2, '0')}`;
+    const date = new Date(Date.UTC(year, monthNumber - 1, 1));
+    const label = shortMonth.format(date);
+    const fullLabel = formatMonthSelect(key);
+    const hasData = reportAvailableMonths.has(key);
+    const classes = ['month-cell'];
+    if (key === selectedMonth) classes.push('month-cell-selected');
+    if (key === current) classes.push('month-cell-current');
+    cells.push(
+      h(
+        'button',
+        {
+          class: classes.join(' '),
+          type: 'button',
+          'aria-label': `${fullLabel}${hasData ? ', has transactions' : ''}`,
+          ...(key === selectedMonth ? { 'aria-pressed': 'true' } : {}),
+          ...(key === current ? { title: 'Current month' } : {}),
+          on: {
+            click: () => {
+              setReportMonth(key);
+              closeReportMonthPicker();
+              $('reports-month-btn').focus();
+            },
+          },
+        },
+        h('span', { class: 'month-cell-label' }, label),
+        hasData ? h('span', { class: 'month-cell-dot', 'aria-hidden': 'true' }) : null,
+      ),
+    );
+  }
+  $('reports-month-grid').replaceChildren(...cells);
+}
+
+function openReportMonthPicker() {
+  const selected = selectedReportMonth();
+  reportPickerYear = Number(selected.slice(0, 4));
+  renderReportMonthGrid(reportPickerYear, selected);
+  $('reports-month-popover').hidden = false;
+  $('reports-month-btn').setAttribute('aria-expanded', 'true');
+  $('reports-month-grid').querySelector('.month-cell-selected')?.focus();
+}
+
+function closeReportMonthPicker() {
+  $('reports-month-popover').hidden = true;
+  $('reports-month-btn').setAttribute('aria-expanded', 'false');
+}
+
+function setReportMonth(month) {
+  syncReportMonthControls(month);
+  loadReports();
+}
+
+async function loadReports() {
+  const month = selectedReportMonth();
+  syncReportMonthControls(month);
+  const months = Number($('reports-range').value) || 6;
+  const requestId = ++reportsRequestId;
+  $('reports-summary').replaceChildren(loadingBlock('Loading report…'));
+  $('reports-alerts').replaceChildren();
+  $('reports-trend').replaceChildren(loadingBlock('Loading chart…'));
+  $('reports-budgets').replaceChildren(loadingBlock('Loading…'));
+  $('reports-category-chart').replaceChildren(loadingBlock('Loading…'));
+  $('reports-daily').replaceChildren(loadingBlock('Loading…'));
+  $('reports-merchants').replaceChildren(loadingBlock('Loading…'));
+  $('reports-trend-subtitle').textContent = '';
+  $('reports-budget-meta').textContent = '';
+  $('reports-category-meta').textContent = '';
+  $('reports-daily-meta').textContent = '';
+  $('reports-merchant-meta').textContent = '';
+  $('reports-unconverted').textContent = '';
+  try {
+    const reportRes = await api(
+      `/v1/reports/dashboard?month=${encodeURIComponent(month)}&months=${months}`,
+    );
+    if (requestId !== reportsRequestId) return;
+    renderReports(reportRes.data);
+  } catch (err) {
+    if (requestId !== reportsRequestId) return;
+    $('reports-summary').replaceChildren(errorBlock(err, loadReports));
+    $('reports-trend').replaceChildren();
+    $('reports-budgets').replaceChildren();
+    $('reports-category-chart').replaceChildren();
+    $('reports-daily').replaceChildren();
+    $('reports-merchants').replaceChildren();
+  }
+}
+
+function renderReports(report) {
+  const base = report.baseCurrency;
+  reportAvailableMonths = new Set(report.availableMonths ?? []);
+  syncReportMonthControls(report.month);
+  if (!$('reports-month-popover').hidden && reportPickerYear !== null) {
+    renderReportMonthGrid(reportPickerYear, report.month);
+  }
+  renderReportStats($('reports-summary'), report);
+  renderAlerts($('reports-alerts'), report.alerts, base);
+
+  const firstMonth = report.trend[0]?.month;
+  const lastMonth = report.trend[report.trend.length - 1]?.month;
+  const hasTrendBudget = report.trend.some((point) => (point.budgetMinor ?? 0) > 0);
+  $('reports-trend-title').textContent = hasTrendBudget ? 'Spending vs budget' : 'Spending trend';
+  $('reports-budget-legend').hidden = !hasTrendBudget;
+  $('reports-trend-subtitle').textContent =
+    firstMonth && lastMonth && firstMonth !== lastMonth
+      ? `${formatMonthLong(firstMonth)} – ${formatMonthLong(lastMonth)} · ${base}`
+      : `${formatMonthLong(lastMonth ?? report.month)} · ${base}`;
+  renderTrendChart($('reports-trend'), report.trend, base, { showBudget: hasTrendBudget });
+
+  $('reports-budget-meta').textContent =
+    report.summary.budgetCount > 0
+      ? `${report.summary.budgetCount} budget${report.summary.budgetCount === 1 ? '' : 's'} · ${report.summary.budgetPercentUsed}% used`
+      : 'No budgets set';
+  renderReportBudgets($('reports-budgets'), report);
+
+  const categoryCount = report.byCategory.filter((item) => item.spendingMinor > 0).length;
+  $('reports-category-meta').textContent =
+    categoryCount > 0
+      ? `${categoryCount} categor${categoryCount === 1 ? 'y' : 'ies'}`
+      : '';
+  renderReportCategories($('reports-category-chart'), report);
+
+  const activeDays = report.daily.filter((day) => day.spendingMinor > 0).length;
+  const peakDay = Math.max(0, ...report.daily.map((day) => day.spendingMinor));
+  $('reports-daily-meta').textContent =
+    activeDays > 0
+      ? `${activeDays} active day${activeDays === 1 ? '' : 's'} · peak ${formatMoney(peakDay, base)}`
+      : '';
+  renderReportDaily($('reports-daily'), report);
+
+  $('reports-merchant-meta').textContent =
+    report.merchantCount > 0
+      ? `${report.merchantCount} merchant${report.merchantCount === 1 ? '' : 's'}`
+      : '';
+  renderReportMerchants($('reports-merchants'), report);
+
+  $('reports-unconverted').textContent =
+    report.unconverted.length > 0
+      ? `${report.unconverted.length} foreign-currency transaction(s) were excluded from totals because no manual FX rate was found — add rates in Settings.`
+      : '';
+}
+
+// ---------------------------------------------------------------------------
+// Recurring
+// ---------------------------------------------------------------------------
+
+async function loadRecurring({ page = null, resetPage = false, silent = false, limit = null } = {}) {
+  const collection = state.recurring;
+  if (limit !== null) {
+    collection.limit = limit;
+    collection.page = 1;
+    collection.totalPages = 1;
+    collection.total = null;
+  } else if (resetPage) {
+    collection.page = 1;
+    collection.totalPages = 1;
+    collection.total = null;
+  } else if (page !== null) {
+    collection.page = page;
+  }
+  collection.loading = true;
+  const requestId = ++collection.requestId;
+  const tbody = $('recurring-body');
+  if (!silent) {
+    collection.items = [];
+    tbody.replaceChildren(loadingRow(7, 'Loading recurring templates…'));
+  }
+  try {
+    const payload = await api(`/v1/recurring?limit=${collection.limit}&page=${collection.page}`);
+    if (requestId !== collection.requestId) return;
+    collection.items = payload.data;
+    collection.page = payload.pagination?.page ?? collection.page;
+    collection.totalPages = payload.pagination?.totalPages ?? 1;
+    collection.total = payload.pagination?.total ?? null;
+    collection.limit = payload.pagination?.limit ?? collection.limit;
+    collection.loading = false;
+    renderRecurring();
+  } catch (err) {
+    if (requestId !== collection.requestId) return;
+    collection.loading = false;
+    tbody.replaceChildren(h('tr', {}, h('td', { colspan: '7' }, errorBlock(err, loadRecurring))));
+    $('recurring-count').textContent = '';
+    $('recurring-pager').hidden = true;
+  }
+}
+
+function renderRecurring() {
+  const tbody = $('recurring-body');
+  const { items } = state.recurring;
+  setListCount('recurring-count', state.recurring, items.length);
+  renderPager(
+    'recurring-pager',
+    state.recurring,
+    (page) => loadRecurring({ page }),
+    (limit) => loadRecurring({ limit, resetPage: true }),
+  );
+  if (items.length === 0) {
+    tbody.replaceChildren(emptyRow(7, 'No recurring templates', 'Add a template for rent, subscriptions, or bills.'));
+    return;
+  }
+  tbody.replaceChildren(
+    ...items.map((item) =>
+      h(
+        'tr',
+        {},
+        h(
+          'td',
+          {},
+          h('div', { class: 'cell-main' }, item.merchant || humanize(item.type)),
+          h('div', { class: 'cell-sub' }, humanize(item.type)),
+        ),
+        h('td', { class: 'num' }, formatMoney(item.amountMinor, item.currency)),
+        h('td', {}, item.category ? categoryName(item.category) : h('span', { class: 'muted' }, '—')),
+        h('td', {}, humanize(item.frequency)),
+        h('td', { class: 'nowrap' }, formatTransactionDate(item.nextRunAt)),
+        h('td', {}, item.active ? pill('active', 'success') : pill('paused', 'neutral')),
+        h(
+          'td',
+          {},
+          h(
+            'div',
+            { class: 'pill-row actions-row' },
+            item.active
+              ? h(
+                  'button',
+                  {
+                    class: 'btn btn-sm',
+                    type: 'button',
+                    on: {
+                      click: async () => {
+                        try {
+                          await api(`/v1/recurring/${encodeURIComponent(item.id)}/run`, { method: 'POST' });
+                          toast('Occurrence created');
+                          await loadRecurring();
+                        } catch (err) {
+                          toast(formatApiError(err), 'error');
+                        }
+                      },
+                    },
+                  },
+                  'Run now',
+                )
+              : null,
+            h(
+              'button',
+              {
+                class: 'btn btn-sm',
+                type: 'button',
+                on: {
+                  click: async () => {
+                    try {
+                      await api(`/v1/recurring/${encodeURIComponent(item.id)}`, {
+                        method: 'PATCH',
+                        body: { active: !item.active },
+                      });
+                      toast(item.active ? 'Template paused' : 'Template resumed');
+                      await loadRecurring();
+                    } catch (err) {
+                      toast(formatApiError(err), 'error');
+                    }
+                  },
+                },
+              },
+              item.active ? 'Pause' : 'Resume',
+            ),
+            h(
+              'button',
+              {
+                class: 'btn btn-sm btn-danger',
+                type: 'button',
+                on: {
+                  click: async () => {
+                    if (!window.confirm('Delete this recurring template? Already-created transactions stay.')) return;
+                    try {
+                      await api(`/v1/recurring/${encodeURIComponent(item.id)}`, { method: 'DELETE' });
+                      toast('Recurring template deleted');
+                      await loadRecurring();
+                    } catch (err) {
+                      toast(formatApiError(err), 'error');
+                    }
+                  },
+                },
+              },
+              'Delete',
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+function openRecurringDialog() {
+  $('recurring-error').hidden = true;
+  $('recurring-form').reset();
+  $('recurring-next-date').value = new Date().toISOString().slice(0, 10);
+  $('recurring-currency').value = state.user?.baseCurrency ?? 'INR';
+  fillCategorySelect($('recurring-category'), { includeEmpty: true });
+  $('recurring-dialog').showModal();
+  $('recurring-amount').focus();
+}
+
+async function submitRecurring(event) {
+  event.preventDefault();
+  const form = $('recurring-form');
+  if (!form.reportValidity()) return;
+  const errorBox = $('recurring-error');
+  errorBox.hidden = true;
+  const payload = {
+    type: $('recurring-type').value,
+    amount: $('recurring-amount').value.trim(),
+    ...($('recurring-currency').value.trim() ? { currency: $('recurring-currency').value.trim().toUpperCase() } : {}),
+    frequency: $('recurring-frequency').value,
+    nextRunDate: $('recurring-next-date').value,
+    merchant: $('recurring-merchant').value.trim() || null,
+    category: $('recurring-category').value || null,
+    tags: $('recurring-tags')
+      .value.split(',')
+      .map((tag) => tag.trim())
+      .filter(Boolean),
+    notes: $('recurring-notes').value.trim() || null,
+  };
+  try {
+    await api('/v1/recurring', { method: 'POST', body: payload });
+    $('recurring-dialog').close();
+    toast('Recurring template created');
+    await loadRecurring({ resetPage: true });
+  } catch (err) {
+    errorBox.textContent = formatApiError(err);
+    errorBox.hidden = false;
+  }
+}
+
+async function runDueRecurring() {
+  try {
+    const result = await api('/v1/recurring/run-due', { method: 'POST' });
+    toast(`${result.meta?.created ?? 0} occurrence(s) created`);
+    await loadRecurring();
+  } catch (err) {
+    toast(formatApiError(err), 'error');
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Manual transactions
+// ---------------------------------------------------------------------------
+
+function openCreateTransaction() {
+  $('transaction-create-error').hidden = true;
+  $('transaction-create-form').reset();
+  fillCategorySelect($('create-category'), { includeEmpty: true });
+  $('create-date').value = new Date().toISOString().slice(0, 10);
+  $('create-currency').value = state.user?.baseCurrency ?? 'INR';
+  $('transaction-create-dialog').showModal();
+  $('create-amount').focus();
+}
+
+async function submitCreateTransaction(event) {
+  event.preventDefault();
+  const form = $('transaction-create-form');
+  if (!form.reportValidity()) return;
+  const errorBox = $('transaction-create-error');
+  errorBox.hidden = true;
+  const payload = {
+    type: $('create-type').value,
+    amount: $('create-amount').value.trim(),
+    ...($('create-currency').value.trim() ? { currency: $('create-currency').value.trim().toUpperCase() } : {}),
+    transactionDate: $('create-date').value,
+    merchant: $('create-merchant').value.trim() || null,
+    category: $('create-category').value || null,
+    tags: $('create-tags')
+      .value.split(',')
+      .map((tag) => tag.trim())
+      .filter(Boolean),
+    account: $('create-account').value.trim() || null,
+    notes: $('create-notes').value.trim() || null,
+  };
+  try {
+    await api('/v1/transactions', { method: 'POST', body: payload });
+    $('transaction-create-dialog').close();
+    toast('Transaction added');
+    if (state.tab === 'transactions') await loadTransactions();
+    else if (state.tab === 'overview') await loadOverview();
+    else showTab('transactions');
+  } catch (err) {
+    errorBox.textContent = formatApiError(err);
+    errorBox.hidden = false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
+
+function renderTokens() {
+  const container = $('tokens-list');
+  const { items: tokens } = state.tokens;
+  setListCount('tokens-count', state.tokens, tokens.length);
+  renderPager(
+    'tokens-pager',
+    state.tokens,
+    (page) => loadSettings({ tokensPage: page }),
+    (limit) => loadSettings({ tokensLimit: limit }),
+  );
+  if (tokens.length === 0) {
+    container.replaceChildren(h('p', { class: 'muted small' }, 'No API tokens yet.'));
+    return;
+  }
+  container.replaceChildren(
+    ...tokens.map((token) =>
+      h(
+        'div',
+        { class: 'token-row' },
+        h(
+          'div',
+          {},
+          h('div', { class: 'cell-main' }, token.name),
+          h(
+            'div',
+            { class: 'cell-sub mono' },
+            `${token.tokenPrefix}… · created ${formatShort(token.createdAt)}${token.lastUsedAt ? ` · used ${formatShort(token.lastUsedAt)}` : ''}`,
+          ),
+        ),
+        h(
+          'button',
+          {
+            class: 'btn btn-sm btn-danger',
+            type: 'button',
+            on: {
+              click: async () => {
+                if (!window.confirm(`Revoke API token "${token.name}"?`)) return;
+                try {
+                  await api(`/v1/auth/tokens/${encodeURIComponent(token.id)}`, { method: 'DELETE' });
+                  toast('API token revoked');
+                  await loadSettings();
+                } catch (err) {
+                  toast(formatApiError(err), 'error');
+                }
+              },
+            },
+          },
+          'Revoke',
+        ),
+      ),
+    ),
+  );
+}
+
+function renderFxRates() {
+  const tbody = $('fx-body');
+  const { items: rates } = state.fxRates;
+  setListCount('fx-count', state.fxRates, rates.length);
+  renderPager(
+    'fx-pager',
+    state.fxRates,
+    (page) => loadSettings({ fxPage: page }),
+    (limit) => loadSettings({ fxLimit: limit }),
+  );
+  if (rates.length === 0) {
+    tbody.replaceChildren(emptyRow(4, 'No FX rates yet', 'Add a rate to include foreign-currency transactions in budgets and reports.'));
+    return;
+  }
+  tbody.replaceChildren(
+    ...rates.map((rate) =>
+      h(
+        'tr',
+        {},
+        h('td', {}, h('span', { class: 'cell-main mono' }, rate.quoteCurrency)),
+        h('td', { class: 'num' }, String(rate.rate)),
+        h('td', { class: 'nowrap' }, rate.effectiveDate.slice(0, 10)),
+        h(
+          'td',
+          {},
+          h(
+            'button',
+            {
+              class: 'btn btn-sm btn-danger',
+              type: 'button',
+              on: {
+                click: async () => {
+                  try {
+                    await api(`/v1/fx-rates/${encodeURIComponent(rate.id)}`, { method: 'DELETE' });
+                    toast('FX rate deleted');
+                    await loadSettings();
+                  } catch (err) {
+                    toast(formatApiError(err), 'error');
+                  }
+                },
+              },
+            },
+            'Delete',
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+async function loadSettings({
+  fxPage = null,
+  fxReset = false,
+  fxLimit = null,
+  tokensPage = null,
+  tokensReset = false,
+  tokensLimit = null,
+} = {}) {
+  const fx = state.fxRates;
+  const tokens = state.tokens;
+  if (fxLimit !== null) {
+    fx.limit = fxLimit;
+    fx.page = 1;
+    fx.totalPages = 1;
+    fx.total = null;
+  } else if (fxReset) {
+    fx.page = 1;
+    fx.totalPages = 1;
+    fx.total = null;
+  } else if (fxPage !== null) {
+    fx.page = fxPage;
+  }
+  if (tokensLimit !== null) {
+    tokens.limit = tokensLimit;
+    tokens.page = 1;
+    tokens.totalPages = 1;
+    tokens.total = null;
+  } else if (tokensReset) {
+    tokens.page = 1;
+    tokens.totalPages = 1;
+    tokens.total = null;
+  } else if (tokensPage !== null) {
+    tokens.page = tokensPage;
+  }
+  const fxRequestId = ++fx.requestId;
+  const tokensRequestId = ++tokens.requestId;
+  try {
+    const [meRes, fxRes, tokensRes] = await Promise.all([
+      api('/v1/auth/me'),
+      api(`/v1/fx-rates?limit=${fx.limit}&page=${fx.page}`),
+      api(`/v1/auth/tokens?limit=${tokens.limit}&page=${tokens.page}`),
+    ]);
+    state.user = meRes.data;
+    renderAccountButton();
+    $('profile-email').value = state.user.email;
+    $('profile-name').value = state.user.displayName ?? '';
+    $('profile-currency').value = state.user.baseCurrency;
+    $('fx-base').textContent = `Base currency: ${state.user.baseCurrency}`;
+    if (!$('fx-date').value) $('fx-date').value = new Date().toISOString().slice(0, 10);
+    if (fxRequestId === fx.requestId) {
+      fx.items = fxRes.data;
+      fx.page = fxRes.pagination?.page ?? fx.page;
+      fx.totalPages = fxRes.pagination?.totalPages ?? 1;
+      fx.total = fxRes.pagination?.total ?? null;
+      fx.limit = fxRes.pagination?.limit ?? fx.limit;
+      renderFxRates();
+    }
+    if (tokensRequestId === tokens.requestId) {
+      tokens.items = tokensRes.data;
+      tokens.page = tokensRes.pagination?.page ?? tokens.page;
+      tokens.totalPages = tokensRes.pagination?.totalPages ?? 1;
+      tokens.total = tokensRes.pagination?.total ?? null;
+      tokens.limit = tokensRes.pagination?.limit ?? tokens.limit;
+      renderTokens();
+    }
+  } catch (err) {
+    toast(formatApiError(err), 'error');
+  }
+}
+
+async function submitProfile(event) {
+  event.preventDefault();
+  const errorBox = $('profile-error');
+  errorBox.hidden = true;
+  const payload = {
+    displayName: $('profile-name').value.trim() || null,
+    baseCurrency: $('profile-currency').value.trim().toUpperCase(),
+  };
+  try {
+    const result = await api('/v1/auth/me', { method: 'PATCH', body: payload });
+    state.user = result.data;
+    renderAccountButton();
+    toast('Profile updated');
+    await loadSettings();
+  } catch (err) {
+    errorBox.textContent = formatApiError(err);
+    errorBox.hidden = false;
+  }
+}
+
+async function submitFx(event) {
+  event.preventDefault();
+  const errorBox = $('fx-error');
+  errorBox.hidden = true;
+  const currency = $('fx-currency').value.trim().toUpperCase();
+  const rate = Number($('fx-rate').value.trim());
+  if (!Number.isFinite(rate) || rate <= 0) {
+    errorBox.textContent = 'Rate must be a positive number.';
+    errorBox.hidden = false;
+    return;
+  }
+  const body = { rate };
+  if ($('fx-date').value) body.effectiveDate = $('fx-date').value;
+  try {
+    await api(`/v1/fx-rates/${encodeURIComponent(currency)}`, { method: 'PUT', body });
+    $('fx-currency').value = '';
+    $('fx-rate').value = '';
+    toast('FX rate saved');
+    await loadSettings({ fxReset: true });
+  } catch (err) {
+    errorBox.textContent = formatApiError(err);
+    errorBox.hidden = false;
+  }
+}
+
+async function submitToken(event) {
+  event.preventDefault();
+  const errorBox = $('token-error');
+  errorBox.hidden = true;
+  const name = $('token-name').value.trim();
+  if (!name) return;
+  try {
+    const result = await api('/v1/auth/tokens', { method: 'POST', body: { name } });
+    $('token-name').value = '';
+    const box = $('token-created');
+    box.hidden = false;
+    box.textContent = `Copy this token now — it will not be shown again:\n${result.data.token}`;
+    toast('API token created');
+    await loadSettings({ tokensReset: true });
+  } catch (err) {
+    errorBox.textContent = formatApiError(err);
+    errorBox.hidden = false;
+  }
+}
+
+async function bootstrap() {
+  renderAccountButton();
+  await checkHealth();
+  try {
+    const me = await api('/v1/auth/me', { silentAuth: true });
+    state.user = me.data;
+    renderAccountButton();
+    await loadCategories({ silent: true });
+    document.body.classList.remove('auth-checking');
+    showTab(tabFromHash());
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) {
+      redirectToLogin({ expired: true });
+      return;
+    }
+    document.body.classList.remove('auth-checking');
+    showTab(tabFromHash());
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1485,6 +3557,7 @@ function openApiKeyDialog() {
 // ---------------------------------------------------------------------------
 
 function wireEvents() {
+  initNavGroups();
   for (const link of document.querySelectorAll('[data-tab]')) {
     link.addEventListener('click', (event) => {
       event.preventDefault();
@@ -1493,41 +3566,117 @@ function wireEvents() {
   }
   window.addEventListener('hashchange', () => showTab(tabFromHash()));
 
+  $('command-trigger').addEventListener('click', openCommandPalette);
+  $('command-dialog').addEventListener('close', resetCommandPalette);
+  $('command-input').addEventListener('input', handleCommandInput);
+  $('command-input').addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      moveCommandSelection(1);
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      moveCommandSelection(-1);
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      runCommandItem(commandPalette.visibleItems[commandPalette.selectedIndex]);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      closeCommandPalette();
+    }
+  });
+  const isMac = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '');
+  $('command-shortcut').textContent = isMac ? '⌘K' : 'Ctrl K';
+  document.addEventListener('keydown', (event) => {
+    if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+    if (event.key.toLowerCase() !== 'k') return;
+    event.preventDefault();
+    if ($('command-dialog').open) closeCommandPalette();
+    else openCommandPalette();
+  });
+
   $('ingest-btn').addEventListener('click', openIngestDialog);
   $('ingest-form').addEventListener('submit', submitIngest);
   $('ingest-dialog').addEventListener('close', () => {
     $('ingest-error').hidden = true;
   });
 
-  $('firefly-refresh').addEventListener('click', () => loadFirefly());
-  $('firefly-add-btn').addEventListener('click', openFireflyDialog);
-  $('firefly-form').addEventListener('submit', submitFirefly);
-  $('firefly-dialog').addEventListener('close', () => {
-    $('firefly-error').hidden = true;
-  });
   $('transaction-edit-form').addEventListener('submit', submitEditTransaction);
   $('transaction-edit-dialog').addEventListener('close', () => {
     $('transaction-edit-error').hidden = true;
     editingTransactionId = null;
   });
 
-  $('api-key-btn').addEventListener('click', openApiKeyDialog);
-  $('auth-banner-btn').addEventListener('click', openApiKeyDialog);
-  $('api-key-form').addEventListener('submit', (event) => {
-    event.preventDefault();
-    setApiKey($('api-key-input').value.trim());
-    $('api-key-dialog').close();
-    $('auth-banner').hidden = true;
-    toast('API key saved');
-    showTab(state.tab);
+  $('account-btn').addEventListener('click', () => {
+    if (state.user) showTab('settings');
+    else redirectToLogin();
   });
-  $('api-key-clear').addEventListener('click', () => {
-    setApiKey('');
-    $('api-key-input').value = '';
-    $('api-key-dialog').close();
-    toast('API key cleared');
-    showTab(state.tab);
+
+  $('transaction-add-btn').addEventListener('click', openCreateTransaction);
+  $('transaction-create-form').addEventListener('submit', submitCreateTransaction);
+  $('transaction-create-dialog').addEventListener('close', () => {
+    $('transaction-create-error').hidden = true;
   });
+  $('budget-add-btn').addEventListener('click', () => openBudgetDialog());
+  $('budget-form').addEventListener('submit', submitBudget);
+  $('budget-dialog').addEventListener('close', () => {
+    $('budget-error').hidden = true;
+    editingBudgetId = null;
+  });
+  $('budgets-refresh').addEventListener('click', () => loadBudgets());
+  $('budgets-month').addEventListener('change', () => loadBudgets({ resetPage: true }));
+  $('categories-refresh').addEventListener('click', () => loadCategories());
+  $('category-add-btn').addEventListener('click', openCategoryDialog);
+  $('category-form').addEventListener('submit', submitCategory);
+  $('category-dialog').addEventListener('close', () => {
+    $('category-error').hidden = true;
+  });
+  $('reports-refresh').addEventListener('click', () => loadReports());
+  $('reports-range').addEventListener('change', () => loadReports());
+  $('reports-prev-month').addEventListener('click', () =>
+    setReportMonth(shiftMonthKey(selectedReportMonth(), -1)),
+  );
+  $('reports-next-month').addEventListener('click', () =>
+    setReportMonth(shiftMonthKey(selectedReportMonth(), 1)),
+  );
+  $('reports-current-month').addEventListener('click', () => setReportMonth(currentMonthKey()));
+  $('reports-month-btn').addEventListener('click', () => {
+    if ($('reports-month-popover').hidden) openReportMonthPicker();
+    else closeReportMonthPicker();
+  });
+  $('reports-year-prev').addEventListener('click', () => {
+    if (reportPickerYear === null) return;
+    reportPickerYear -= 1;
+    renderReportMonthGrid(reportPickerYear, selectedReportMonth());
+  });
+  $('reports-year-next').addEventListener('click', () => {
+    if (reportPickerYear === null) return;
+    reportPickerYear += 1;
+    renderReportMonthGrid(reportPickerYear, selectedReportMonth());
+  });
+  document.addEventListener('click', (event) => {
+    const popover = $('reports-month-popover');
+    if (!popover || popover.hidden) return;
+    if (popover.contains(event.target) || $('reports-month-btn').contains(event.target)) return;
+    closeReportMonthPicker();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    const popover = $('reports-month-popover');
+    if (!popover || popover.hidden) return;
+    closeReportMonthPicker();
+    $('reports-month-btn').focus();
+  });
+  $('recurring-refresh').addEventListener('click', () => loadRecurring());
+  $('recurring-add-btn').addEventListener('click', openRecurringDialog);
+  $('recurring-run-due').addEventListener('click', runDueRecurring);
+  $('recurring-form').addEventListener('submit', submitRecurring);
+  $('recurring-dialog').addEventListener('close', () => {
+    $('recurring-error').hidden = true;
+  });
+  $('profile-form').addEventListener('submit', submitProfile);
+  $('fx-form').addEventListener('submit', submitFx);
+  $('token-form').addEventListener('submit', submitToken);
+  $('logout-btn').addEventListener('click', logout);
 
   $('error-dismiss').addEventListener('click', hideError);
 
@@ -1536,9 +3685,27 @@ function wireEvents() {
   $('overview-transactions-all').addEventListener('click', () => showTab('transactions'));
 
   $('messages-refresh').addEventListener('click', () => loadMessages());
-  $('messages-status').addEventListener('change', () => loadMessages());
-  $('messages-outcome').addEventListener('change', () => loadMessages());
-  $('messages-more').addEventListener('click', () => loadMessages({ append: true }));
+  for (const id of ['messages-status', 'messages-outcome', 'messages-from', 'messages-to']) {
+    $(id).addEventListener('change', () => loadMessages({ resetPage: true }));
+  }
+  for (const id of ['messages-sender', 'messages-q']) {
+    $(id).addEventListener('input', () => {
+      clearTimeout(messagesFilterTimer);
+      messagesFilterTimer = setTimeout(() => loadMessages({ resetPage: true }), 350);
+    });
+    $(id).addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        clearTimeout(messagesFilterTimer);
+        loadMessages({ resetPage: true });
+      }
+    });
+  }
+  $('messages-clear').addEventListener('click', () => {
+    for (const id of ['messages-status', 'messages-outcome', 'messages-from', 'messages-to', 'messages-sender', 'messages-q']) {
+      $(id).value = '';
+    }
+    loadMessages({ resetPage: true });
+  });
 
   $('transactions-refresh').addEventListener('click', () => loadTransactions());
   for (const id of [
@@ -1547,10 +3714,14 @@ function wireEvents() {
     'transactions-currency',
     'transactions-from',
     'transactions-to',
+    'transactions-category',
+    'transactions-source',
   ]) {
-    $(id).addEventListener('change', () => loadTransactions());
+    $(id).addEventListener('change', () => loadTransactions({ resetPage: true }));
   }
-  $('transactions-more').addEventListener('click', () => loadTransactions({ append: true }));
+  $('transactions-q').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') loadTransactions({ resetPage: true });
+  });
 
   for (const dialog of document.querySelectorAll('dialog')) {
     dialog.addEventListener('click', (event) => {
@@ -1587,5 +3758,4 @@ function wireEvents() {
 
 wireEvents();
 setDefaultTimestamp();
-showTab(tabFromHash());
-checkHealth();
+bootstrap();

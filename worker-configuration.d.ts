@@ -8,7 +8,6 @@ interface __BaseEnv_Env {
 	AI_MODEL_DECISION: "@cf/cloudflare/clef-2";
 	AI_MODEL_CLASSIFICATION: "@cf/cloudflare/clef-2";
 	AI_MODEL_EXTRACTION: "@cf/cloudflare/clairic";
-	TOKEN_ENCRYPTION_KEY: string;
 }
 declare namespace Cloudflare {
 	interface GlobalProps {
@@ -21,7 +20,7 @@ type StringifyValues<EnvType extends Record<string, unknown>> = {
 	[Binding in keyof EnvType]: EnvType[Binding] extends string ? EnvType[Binding] : string;
 };
 declare namespace NodeJS {
-	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "DEFAULT_CURRENCY" | "AI_MODEL_DECISION" | "AI_MODEL_CLASSIFICATION" | "AI_MODEL_EXTRACTION" | "TOKEN_ENCRYPTION_KEY">> {}
+	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "DEFAULT_CURRENCY" | "AI_MODEL_DECISION" | "AI_MODEL_CLASSIFICATION" | "AI_MODEL_EXTRACTION">> {}
 }
 declare module "*.txt" {
 	const value: string;

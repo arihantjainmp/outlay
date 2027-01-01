@@ -1,5 +1,5 @@
 {
-  "name": "cf-expense",
+  "name": "outlay",
   "version": "0.1.0",
   "private": true,
   "description": "API-first, Cloudflare-native expense tracking foundation with an AI-assisted SMS transaction pipeline",

@@ -16,6 +16,7 @@ import {
 function makeMessage(overrides: Partial<MessageRecord> = {}): MessageRecord {
   return {
     id: 'msg-1',
+    userId: 'user-1',
     sender: '+15551234567',
     body: 'Your card ending 1234 was charged $45.60 at Whole Foods on 2026-12-29.',
     receivedAt: Date.parse('2026-12-30T18:22:00Z'),
@@ -99,7 +100,6 @@ describe('runPipeline', () => {
           type: 'choice',
           criteria: {
             expense: expect.any(String),
-            income: expect.any(String),
             refund: expect.any(String),
             transfer: expect.any(String),
             fee: expect.any(String),

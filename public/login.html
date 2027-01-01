@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Sign in · Outlay</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body class="auth-page" data-auth-page="login">
+  <header class="auth-header">
+    <a class="brand auth-brand" href="/">
+      <span class="brand-mark" aria-hidden="true">O</span>
+      <span>
+        <strong>Outlay</strong>
+        <span class="auth-brand-sub">Spend with intent</span>
+      </span>
+    </a>
+    <a class="btn btn-sm btn-ghost" href="/signup" id="auth-switch-link">Create account</a>
+  </header>
+
+  <main class="auth-main">
+    <section class="auth-card" aria-labelledby="auth-heading">
+      <p class="eyebrow">Account</p>
+      <h1 id="auth-heading">Sign in</h1>
+      <p class="muted auth-lead">Track SMS expenses, monthly budgets, and reports in one place.</p>
+
+      <div id="auth-notice" class="banner auth-notice" role="status" hidden></div>
+      <div id="auth-error" class="form-error" role="alert" hidden></div>
+
+      <form id="auth-form" class="auth-form" novalidate>
+        <label class="field">
+          <span>Email</span>
+          <input id="auth-email" name="email" type="email" required maxlength="254" autocomplete="email" placeholder="you@example.com" autofocus>
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <input id="auth-password" name="password" type="password" required minlength="8" maxlength="200" autocomplete="current-password" placeholder="At least 8 characters">
+        </label>
+        <button id="auth-submit" class="btn btn-primary auth-submit" type="submit">Sign in</button>
+      </form>
+
+      <p class="auth-alt muted">New to Outlay? <a href="/signup" id="auth-signup-link">Create an account</a></p>
+    </section>
+  </main>
+
+  <footer class="auth-foot muted">API-first on Cloudflare · Worker · D1 · Workers AI</footer>
+  <script src="/auth.js" defer></script>
+</body>
+</html>

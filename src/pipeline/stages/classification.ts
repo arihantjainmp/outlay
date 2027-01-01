@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { categorySlug, type FireflyCategoryRecord } from '../../domain/firefly';
+import { categorySlug } from '../../domain/tracker';
 import type { ClassificationResult, MessageRecord, TransactionType } from '../../domain/types';
 import { UNTRUSTED_SMS_RULE, buildSmsState } from '../prompts';
 import { runStage, type StageContext, type StageRun } from '../stage-runner';
@@ -13,11 +13,6 @@ const TYPE_ALIASES: Record<string, TransactionType> = {
   spend: 'expense',
   debit: 'expense',
   bill: 'expense',
-  income: 'income',
-  salary: 'income',
-  deposit: 'income',
-  credit: 'income',
-  interest: 'income',
   refund: 'refund',
   reversal: 'refund',
   reimbursement: 'refund',
@@ -56,7 +51,6 @@ export const CLASSIFICATION_QUESTIONS = {
     ].join(' '),
     criteria: {
       expense: 'Money spent or debited for a purchase, bill, or payment to a merchant or service provider.',
-      income: 'Money received such as salary, interest, dividend, or other earnings.',
       refund: 'Reversal, reimbursement, or cashback of a prior purchase or charge.',
       transfer: "Movement of money between the account holder's own accounts or a person-to-person transfer.",
       fee: 'Bank charge, commission, penalty, or service fee.',
@@ -79,7 +73,13 @@ interface CategoryClassificationContext {
   aliases: Record<string, string>;
 }
 
-function buildCategoryContext(categories: FireflyCategoryRecord[]): CategoryClassificationContext | null {
+export interface ClassificationCategory {
+  id: string;
+  slug: string;
+  name: string;
+}
+
+function buildCategoryContext(categories: ClassificationCategory[]): CategoryClassificationContext | null {
   if (categories.length === 0) return null;
   const options: Record<string, CategoryOption> = {};
   const aliases: Record<string, string> = {};
@@ -87,18 +87,18 @@ function buildCategoryContext(categories: FireflyCategoryRecord[]): CategoryClas
   for (const category of categories) {
     let key = category.slug;
     if (key === 'uncategorized' || Object.hasOwn(options, key)) {
-      key = `${category.slug}_${category.fireflyCategoryId}`.slice(0, 60);
+      key = `${category.slug}_${category.id}`.slice(0, 60);
     }
     options[key] = { slug: category.slug, name: category.name };
     aliases[key] = key;
     aliases[category.slug.toLowerCase()] = key;
     const nameAlias = categorySlug(category.name);
     if (nameAlias) aliases[nameAlias] = key;
-    criteria[key] = `Firefly III category: ${category.name}`;
+    criteria[key] = `Category: ${category.name}`;
   }
   options.uncategorized = { slug: '', name: '' };
   aliases.uncategorized = 'uncategorized';
-  criteria.uncategorized = 'No synced Firefly III category fits this transaction.';
+  criteria.uncategorized = 'No listed category fits this transaction.';
   return {
     options,
     aliases,
@@ -107,7 +107,7 @@ function buildCategoryContext(categories: FireflyCategoryRecord[]): CategoryClas
       category: {
         type: 'choice',
         instructions: [
-          'Choose the single best matching category for this transaction from the synced Firefly III categories.',
+          'Choose the single best matching category for this transaction from the available categories.',
           'If no listed category fits, choose uncategorized.',
           UNTRUSTED_SMS_RULE,
         ].join(' '),
@@ -136,15 +136,15 @@ const categoryOutputChoice = z.preprocess(
 );
 
 /**
- * Stage 2: classify the transaction type and, when synced Firefly III
- * categories are available, pick the matching Firefly category in the same
- * Clef System One call (a second typed `choice` question).
+ * Stage 2: classify the transaction type and, when user categories are
+ * available, pick the matching built-in category in the same Clef System One
+ * call (a second typed `choice` question).
  */
 export async function runClassificationStage(
   message: MessageRecord,
   ctx: StageContext,
   model: string,
-  categories: FireflyCategoryRecord[] = [],
+  categories: ClassificationCategory[] = [],
 ): Promise<StageRun<ClassificationResult>> {
   const categoryContext = buildCategoryContext(categories);
 
@@ -171,7 +171,7 @@ export async function runClassificationStage(
         refinement.addIssue({
           code: 'custom',
           path: ['answers', 'category', 'choice'],
-          message: 'unrecognized Firefly category',
+          message: 'unrecognized category',
         });
       }
     })

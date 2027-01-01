@@ -30,11 +30,6 @@ interface OverviewDto {
     needsReview: number;
     rejected: number;
     acceptedExpenses: number;
-    acceptedIncome: number;
-  };
-  firefly: {
-    activeInstance: Record<string, unknown> | null;
-    syncs: Record<string, number>;
   };
 }
 
@@ -50,11 +45,9 @@ describe('overview API', () => {
     expect(res.res.status).toBe(200);
     expect(res.json.data.messages.total).toBe(0);
     expect(res.json.data.transactions.total).toBe(0);
-    expect(res.json.data.firefly.activeInstance).toBeNull();
-    expect(res.json.data.firefly.syncs.total).toBe(0);
   });
 
-  it('aggregates messages, transactions, and Firefly sync state', async () => {
+  it('aggregates messages and transactions', async () => {
     const ai = createFakeAi({
       ...defaultStages(),
       classification: classificationResponse('expense', 0.96),
@@ -86,8 +79,6 @@ describe('overview API', () => {
       needsReview: 0,
       rejected: 0,
       acceptedExpenses: 1,
-      acceptedIncome: 0,
     });
-    expect(res.json.data.firefly.activeInstance).toBeNull();
   });
 });

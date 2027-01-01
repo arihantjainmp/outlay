@@ -48,7 +48,6 @@ const TYPE_DIRECTION: Partial<Record<TransactionType, Direction>> = {
   expense: 'debit',
   fee: 'debit',
   cash_withdrawal: 'debit',
-  income: 'credit',
   refund: 'credit',
 };
 

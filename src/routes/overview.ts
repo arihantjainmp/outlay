@@ -1,7 +1,8 @@
 import { Hono } from 'hono';
-import { countFireflyCategories, findActiveFireflyInstance } from '../db/firefly';
-import { serializeFireflyInstance } from '../http/serializers';
+import type { AppDependencies } from '../deps';
+import { currentMonth } from '../domain/tracker';
 import type { AppContext } from '../http/types';
+import { buildMonthlyReport } from '../services/reports';
 
 interface MessageStatsRow {
   total: number;
@@ -22,21 +23,19 @@ interface TransactionStatsRow {
   needs_review: number;
   rejected: number;
   accepted_expenses: number;
-  accepted_income: number;
 }
 
-interface SyncStatusRow {
-  status: string;
-  count: number;
-}
 
-export function createOverviewRoutes(): Hono<AppContext> {
+export function createOverviewRoutes(deps: AppDependencies = {}): Hono<AppContext> {
   const routes = new Hono<AppContext>();
+  const clock = () => (deps.now ? deps.now() : Date.now());
 
-  /** GET /v1/overview — aggregate counts for the dashboard overview. */
+  /** GET /v1/overview — aggregate counts and current-month summary for the dashboard. */
   routes.get('/', async (c) => {
     const db = c.env.DB;
-    const [messageStats, outcomeRows, transactionStats, syncRows, activeInstance] = await Promise.all([
+    const user = c.get('user');
+    const userId = user.id;
+    const [messageStats, outcomeRows, transactionStats, report] = await Promise.all([
       db
         .prepare(
           `SELECT COUNT(*) AS total,
@@ -44,23 +43,28 @@ export function createOverviewRoutes(): Hono<AppContext> {
                   COALESCE(SUM(CASE WHEN status = 'processing' THEN 1 ELSE 0 END), 0) AS processing,
                   COALESCE(SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END), 0) AS completed,
                   COALESCE(SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END), 0) AS failed
-           FROM messages`,
+           FROM messages WHERE user_id = ?`,
         )
+        .bind(userId)
         .first<MessageStatsRow>(),
-      db.prepare('SELECT outcome, COUNT(*) AS count FROM messages WHERE outcome IS NOT NULL GROUP BY outcome').all<OutcomeRow>(),
+      db
+        .prepare(
+          'SELECT outcome, COUNT(*) AS count FROM messages WHERE user_id = ? AND outcome IS NOT NULL GROUP BY outcome',
+        )
+        .bind(userId)
+        .all<OutcomeRow>(),
       db
         .prepare(
           `SELECT COUNT(*) AS total,
                   COALESCE(SUM(CASE WHEN status = 'accepted' THEN 1 ELSE 0 END), 0) AS accepted,
                   COALESCE(SUM(CASE WHEN status = 'needs_review' THEN 1 ELSE 0 END), 0) AS needs_review,
                   COALESCE(SUM(CASE WHEN status = 'rejected' THEN 1 ELSE 0 END), 0) AS rejected,
-                  COALESCE(SUM(CASE WHEN type = 'expense' AND status = 'accepted' THEN 1 ELSE 0 END), 0) AS accepted_expenses,
-                  COALESCE(SUM(CASE WHEN type = 'income' AND status = 'accepted' THEN 1 ELSE 0 END), 0) AS accepted_income
-           FROM transactions`,
+                  COALESCE(SUM(CASE WHEN type = 'expense' AND status = 'accepted' THEN 1 ELSE 0 END), 0) AS accepted_expenses
+           FROM transactions WHERE user_id = ?`,
         )
+        .bind(userId)
         .first<TransactionStatsRow>(),
-      db.prepare('SELECT status, COUNT(*) AS count FROM firefly_syncs GROUP BY status').all<SyncStatusRow>(),
-      findActiveFireflyInstance(db),
+      buildMonthlyReport(db, user, currentMonth(clock())),
     ]);
 
     const byOutcome: Record<string, number> = {
@@ -71,13 +75,15 @@ export function createOverviewRoutes(): Hono<AppContext> {
     };
     for (const row of outcomeRows.results ?? []) byOutcome[row.outcome] = row.count;
 
-    const syncs: Record<string, number> = { pending: 0, synced: 0, failed: 0, skipped: 0 };
-    for (const row of syncRows.results ?? []) syncs[row.status] = row.count;
-
-    const categoryCount = activeInstance ? await countFireflyCategories(db, activeInstance.id) : 0;
-
     return c.json({
       data: {
+        user: {
+          id: user.id,
+          email: user.email,
+          displayName: user.displayName,
+          baseCurrency: user.baseCurrency,
+        },
+        month: report?.month ?? currentMonth(clock()),
         messages: {
           total: messageStats?.total ?? 0,
           pending: messageStats?.pending ?? 0,
@@ -92,14 +98,24 @@ export function createOverviewRoutes(): Hono<AppContext> {
           needsReview: transactionStats?.needs_review ?? 0,
           rejected: transactionStats?.rejected ?? 0,
           acceptedExpenses: transactionStats?.accepted_expenses ?? 0,
-          acceptedIncome: transactionStats?.accepted_income ?? 0,
         },
-        firefly: {
-          activeInstance: activeInstance
-            ? serializeFireflyInstance(activeInstance, categoryCount)
-            : null,
-          syncs: { ...syncs, total: Object.values(syncs).reduce((sum, count) => sum + count, 0) },
-        },
+        monthly: report
+          ? {
+              month: report.month,
+              baseCurrency: report.baseCurrency,
+              spendingMinor: report.spendingMinor,
+              spending: report.spending,
+              budgetMinor: report.budgetMinor,
+              budget: report.budget,
+              budgetSpentMinor: report.budgetSpentMinor,
+              budgetSpent: report.budgetSpent,
+              budgetRemainingMinor: report.budgetRemainingMinor,
+              budgetRemaining: report.budgetRemaining,
+              alerts: report.alerts,
+              alertCount: report.alerts.length,
+              unconvertedCount: report.unconverted.length,
+            }
+          : null,
       },
     });
   });

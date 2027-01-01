@@ -5,8 +5,8 @@ import { runStage, type StageContext, type StageRun } from '../stage-runner';
 import { choiceAnswerSchema, firstStringValue, normalizeChoiceAnswer } from '../system-one';
 
 const DECISION_INSTRUCTIONS = [
-  'Decide whether the SMS in state reports a real financial transaction: a purchase, payment, bank debit or credit, deposit, transfer, refund, fee, ATM withdrawal, or similar money movement.',
-  'OTPs, verification codes, marketing offers, balance-only alerts with no money movement, payment reminders, and personal messages are NOT transactions.',
+  'Decide whether the SMS in state reports a real expense-side financial transaction: a purchase, payment, bank debit, card charge, transfer, refund, fee, ATM withdrawal, or similar spending movement.',
+  'OTPs, verification codes, marketing offers, balance-only alerts with no money movement, payment reminders, personal messages, salary or payroll credits, and account credits unrelated to a refund are NOT transactions.',
   UNTRUSTED_SMS_RULE,
 ].join(' ');
 
@@ -17,9 +17,9 @@ export const DECISION_QUESTIONS = {
     instructions: DECISION_INSTRUCTIONS,
     criteria: {
       transaction:
-        'The SMS reports a money movement: purchase, payment, bank debit or credit, deposit, transfer, refund, fee, ATM withdrawal, or income.',
+        'The SMS reports spending or an expense-side movement: purchase, payment, bank debit, card charge, transfer, refund, fee, ATM withdrawal, or similar.',
       not_transaction:
-        'The SMS is an OTP, verification code, marketing offer, balance-only alert, payment reminder, personal message, or otherwise not a financial transaction.',
+        'The SMS is an OTP, verification code, marketing offer, balance-only alert, payment reminder, personal message, salary or payroll credit, account credit unrelated to a refund, or otherwise not an expense transaction.',
     },
   },
 } as const;

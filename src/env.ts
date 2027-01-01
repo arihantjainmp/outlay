@@ -7,6 +7,4 @@ export interface AppEnv extends PipelineConfigEnv {
   AI?: WorkersAiBinding;
   /** When set, /v1/* requires this key via `Authorization: Bearer` or `X-API-Key`. */
   API_KEY?: string;
-  /** Encrypts stored Firefly III API tokens (AES-256-GCM, key derived from this secret). */
-  TOKEN_ENCRYPTION_KEY?: string;
 }

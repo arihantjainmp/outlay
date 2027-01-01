@@ -4,11 +4,8 @@
 API_KEY=replace-with-a-long-random-secret
 
 # Fallback currency (ISO 4217) when neither the SMS nor metadata specifies one.
-DEFAULT_CURRENCY=USD
+DEFAULT_CURRENCY=INR
 
-# Required to connect a Firefly III instance: encrypts Firefly API tokens at rest.
-# Generate with: openssl rand -base64 32
-TOKEN_ENCRYPTION_KEY=replace-with-a-long-random-secret
 
 # Per-stage Workers AI models. Swap any stage independently.
 # Decision: a Cloudflare System One decision model (Clef family, e.g. clef-2, clef-flash, clef-omni).

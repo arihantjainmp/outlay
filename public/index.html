@@ -4,50 +4,118 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>Overview · cf-expense</title>
+  <title>Overview · Outlay</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles.css">
 </head>
-<body>
+<body class="auth-checking">
   <div class="app-shell">
     <aside class="sidebar">
       <div class="sidebar-brand">
-        <span class="brand-mark" aria-hidden="true">₹</span>
+        <span class="brand-mark" aria-hidden="true">O</span>
         <div>
-          <h1>cf-expense</h1>
-          <p class="subtitle">Expense pipeline</p>
+          <h1>Outlay</h1>
+          <p class="subtitle">Spend with intent</p>
         </div>
       </div>
 
       <nav class="side-nav" aria-label="Primary">
-        <a class="nav-item" href="#/overview" data-tab="overview">
-          <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-            <rect x="2" y="2" width="5" height="5" rx="1"></rect>
-            <rect x="9" y="2" width="5" height="5" rx="1"></rect>
-            <rect x="2" y="9" width="5" height="5" rx="1"></rect>
-            <rect x="9" y="9" width="5" height="5" rx="1"></rect>
-          </svg>
-          Overview
-        </a>
-        <a class="nav-item" href="#/messages" data-tab="messages">
-          <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">
-            <path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"></path>
-          </svg>
-          Messages
-        </a>
-        <a class="nav-item" href="#/transactions" data-tab="transactions">
-          <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-            <rect x="2" y="3.5" width="12" height="9" rx="1.5"></rect>
-            <path d="M2 6.5h12M5 9.5h3"></path>
-          </svg>
-          Transactions
-        </a>
-        <a class="nav-item" href="#/firefly" data-tab="firefly">
-          <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">
-            <path d="M8.5 1.8c2 2 3.4 3.8 3.4 6.1a3.9 3.9 0 0 1-7.8.2c0-1.3.6-2.3 1.5-3.2.2 1 .7 1.6 1.2 1.8.2-1.8.8-3.4 1.7-4.9z"></path>
-          </svg>
-          Firefly III
-        </a>
+        <div class="nav-group" data-group="insights">
+          <button class="nav-group-toggle" type="button" aria-expanded="true" aria-controls="nav-group-insights">
+            <span>Insights</span>
+            <svg class="nav-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 6l4 4 4-4"></path>
+            </svg>
+          </button>
+          <div class="nav-group-items" id="nav-group-insights">
+            <a class="nav-item" href="#/overview" data-tab="overview">
+              <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <rect x="2" y="2" width="5" height="5" rx="1"></rect>
+                <rect x="9" y="2" width="5" height="5" rx="1"></rect>
+                <rect x="2" y="9" width="5" height="5" rx="1"></rect>
+                <rect x="9" y="9" width="5" height="5" rx="1"></rect>
+              </svg>
+              Overview
+            </a>
+            <a class="nav-item" href="#/reports" data-tab="reports">
+              <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <path d="M2.5 13.5h11M4 13.5V8M7 13.5V4M10 13.5V6M13 13.5V2.5"></path>
+              </svg>
+              Reports
+            </a>
+          </div>
+        </div>
+
+        <div class="nav-group" data-group="spending">
+          <button class="nav-group-toggle" type="button" aria-expanded="true" aria-controls="nav-group-spending">
+            <span>Spending</span>
+            <svg class="nav-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 6l4 4 4-4"></path>
+            </svg>
+          </button>
+          <div class="nav-group-items" id="nav-group-spending">
+            <a class="nav-item" href="#/transactions" data-tab="transactions">
+              <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <rect x="2" y="3.5" width="12" height="9" rx="1.5"></rect>
+                <path d="M2 6.5h12M5 9.5h3"></path>
+              </svg>
+              Transactions
+            </a>
+            <a class="nav-item" href="#/budgets" data-tab="budgets">
+              <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <path d="M2 4.5h12v8H2zM2 6.5h12M5 10.5h3"></path>
+              </svg>
+              Budgets
+            </a>
+            <a class="nav-item" href="#/categories" data-tab="categories">
+              <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <path d="M2.5 2.5h11v11h-11zM5 5.5h6M5 8h6M5 10.5h4"></path>
+              </svg>
+              Categories
+            </a>
+          </div>
+        </div>
+
+        <div class="nav-group" data-group="automation">
+          <button class="nav-group-toggle" type="button" aria-expanded="true" aria-controls="nav-group-automation">
+            <span>Automation</span>
+            <svg class="nav-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 6l4 4 4-4"></path>
+            </svg>
+          </button>
+          <div class="nav-group-items" id="nav-group-automation">
+            <a class="nav-item" href="#/messages" data-tab="messages">
+              <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"></path>
+              </svg>
+              Messages
+            </a>
+            <a class="nav-item" href="#/recurring" data-tab="recurring">
+              <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <path d="M13 5.5A5.5 5.5 0 0 0 3 6.5M3 10.5A5.5 5.5 0 0 0 13 9.5M3 3.5v3h3M13 12.5v-3h-3"></path>
+              </svg>
+              Recurring
+            </a>
+          </div>
+        </div>
+
+        <div class="nav-group" data-group="account">
+          <button class="nav-group-toggle" type="button" aria-expanded="true" aria-controls="nav-group-account">
+            <span>Account</span>
+            <svg class="nav-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 6l4 4 4-4"></path>
+            </svg>
+          </button>
+          <div class="nav-group-items" id="nav-group-account">
+            <a class="nav-item" href="#/settings" data-tab="settings">
+              <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <circle cx="8" cy="8" r="2.2"></circle>
+                <path d="M8 1.8v1.7M8 12.5v1.7M1.8 8h1.7M12.5 8h1.7M3.6 3.6l1.2 1.2M11.2 11.2l1.2 1.2M12.4 3.6l-1.2 1.2M4.8 11.2l-1.2 1.2"></path>
+              </svg>
+              Settings
+            </a>
+          </div>
+        </div>
       </nav>
 
       <div class="sidebar-footer">
@@ -60,26 +128,30 @@
       <header class="topbar">
         <div class="topbar-inner">
           <div class="topbar-left">
-            <span class="mobile-brand"><span class="brand-mark" aria-hidden="true">₹</span>cf-expense</span>
+            <span class="mobile-brand"><span class="brand-mark" aria-hidden="true">O</span>Outlay</span>
             <span class="breadcrumb"><span id="page-context">Overview</span></span>
           </div>
 
           <div class="topbar-actions">
+            <button id="command-trigger" class="btn command-trigger" type="button" aria-haspopup="dialog" aria-controls="command-dialog" aria-label="Open search">
+              <svg class="command-trigger-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+                <circle cx="7" cy="7" r="4.5"></circle>
+                <path d="M10.5 10.5L14 14"></path>
+              </svg>
+              <span class="command-trigger-label">Search</span>
+              <kbd id="command-shortcut">⌘K</kbd>
+            </button>
             <span id="health" class="health" data-state="loading">
               <span class="dot" aria-hidden="true"></span>
               <span id="health-text">Checking API…</span>
             </span>
-            <button id="api-key-btn" class="btn btn-ghost" type="button">API key</button>
+            <button id="account-btn" class="btn btn-ghost" type="button">Sign in</button>
             <button id="ingest-btn" class="btn btn-primary" type="button">Ingest SMS</button>
           </div>
         </div>
       </header>
 
       <div class="page">
-    <div id="auth-banner" class="banner banner-warning" role="status" hidden>
-      <span>API key required — this API returned 401. Enter a valid API key to continue.</span>
-      <button id="auth-banner-btn" class="btn btn-sm" type="button">Enter API key</button>
-    </div>
 
     <div id="error-banner" class="banner banner-error" role="alert" hidden>
       <span id="error-banner-text"></span>
@@ -92,14 +164,30 @@
           <div>
             <p class="eyebrow">Workspace</p>
             <h2 id="overview-heading">Overview</h2>
-            <p class="muted">A single view of SMS processing, extracted transactions, and Firefly III sync.</p>
+            <p class="muted">A single view of monthly spending, budgets, SMS processing, and reports.</p>
           </div>
           <div class="filters" role="group" aria-label="Overview actions">
             <button id="overview-refresh" class="btn" type="button">Refresh</button>
           </div>
         </div>
 
+        <div id="overview-monthly" class="monthly-strip"></div>
         <div id="overview-stats" class="stats-grid"></div>
+
+        <div class="charts-grid">
+          <section class="panel chart-panel" aria-labelledby="overview-trend-title">
+            <div class="panel-head">
+              <h3 id="overview-trend-title">Spending trend</h3>
+            </div>
+            <div id="overview-trend" class="chart-host"></div>
+          </section>
+          <section class="panel chart-panel" aria-labelledby="overview-category-title">
+            <div class="panel-head">
+              <h3 id="overview-category-title">Spending by category</h3>
+            </div>
+            <div id="overview-category-chart" class="chart-host"></div>
+          </section>
+        </div>
 
         <div class="overview-grid">
           <section class="panel" aria-labelledby="overview-messages-title">
@@ -146,6 +234,23 @@
                 <option value="not_transaction">not a transaction</option>
               </select>
             </label>
+            <label class="field">
+              <span>From</span>
+              <input id="messages-from" type="date">
+            </label>
+            <label class="field">
+              <span>To</span>
+              <input id="messages-to" type="date">
+            </label>
+            <label class="field">
+              <span>Sender</span>
+              <input id="messages-sender" maxlength="200" placeholder="Bank, sender ID…" autocomplete="off">
+            </label>
+            <label class="field">
+              <span>Search</span>
+              <input id="messages-q" maxlength="200" placeholder="Message text…" autocomplete="off">
+            </label>
+            <button id="messages-clear" class="btn" type="button">Clear</button>
             <button id="messages-refresh" class="btn" type="button">Refresh</button>
           </div>
         </div>
@@ -168,7 +273,7 @@
 
         <div class="list-footer">
           <span id="messages-count" class="muted small"></span>
-          <button id="messages-more" class="btn btn-sm" type="button" hidden>Load more</button>
+          <div id="messages-pager" class="pager" role="group" aria-label="Message pagination" hidden></div>
         </div>
       </section>
 
@@ -193,7 +298,6 @@
               <select id="transactions-type">
                 <option value="">All types</option>
                 <option value="expense">expense</option>
-                <option value="income">income</option>
                 <option value="refund">refund</option>
                 <option value="transfer">transfer</option>
                 <option value="fee">fee</option>
@@ -203,7 +307,7 @@
             </label>
             <label class="field field-narrow">
               <span>Currency</span>
-              <input id="transactions-currency" maxlength="3" placeholder="USD" autocapitalize="characters" autocomplete="off">
+              <input id="transactions-currency" maxlength="3" placeholder="INR" autocapitalize="characters" autocomplete="off">
             </label>
             <label class="field">
               <span>From</span>
@@ -213,7 +317,27 @@
               <span>To</span>
               <input id="transactions-to" type="date">
             </label>
+            <label class="field">
+              <span>Category</span>
+              <select id="transactions-category">
+                <option value="">All categories</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Source</span>
+              <select id="transactions-source">
+                <option value="">All sources</option>
+                <option value="sms">SMS</option>
+                <option value="manual">Manual</option>
+                <option value="recurring">Recurring</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Search</span>
+              <input id="transactions-q" maxlength="200" placeholder="Merchant, note, tag…" autocomplete="off">
+            </label>
             <button id="transactions-refresh" class="btn" type="button">Refresh</button>
+            <button id="transaction-add-btn" class="btn btn-primary" type="button">Add transaction</button>
           </div>
         </div>
 
@@ -236,63 +360,265 @@
 
         <div class="list-footer">
           <span id="transactions-count" class="muted small"></span>
-          <button id="transactions-more" class="btn btn-sm" type="button" hidden>Load more</button>
+          <div id="transactions-pager" class="pager" role="group" aria-label="Transaction pagination" hidden></div>
         </div>
       </section>
 
-      <section class="view" data-view="firefly" aria-labelledby="firefly-heading" hidden>
+
+      <section class="view" data-view="budgets" aria-labelledby="budgets-heading" hidden>
         <div class="view-head">
           <div>
-            <h2 id="firefly-heading">Firefly III</h2>
-            <p class="muted">Connect a Firefly III instance to sync accepted expenses and use its categories during classification.</p>
+            <h2 id="budgets-heading">Budgets</h2>
+            <p class="muted">Recurring monthly category limits, per-month overrides, and budget alerts.</p>
           </div>
-          <div class="filters" role="group" aria-label="Firefly actions">
-            <button id="firefly-refresh" class="btn" type="button">Refresh</button>
-            <button id="firefly-add-btn" class="btn btn-primary" type="button">Connect instance</button>
+          <div class="filters" role="group" aria-label="Budget controls">
+            <label class="field">
+              <span>Month</span>
+              <input id="budgets-month" type="month">
+            </label>
+            <button id="budgets-refresh" class="btn" type="button">Refresh</button>
+            <button id="budget-add-btn" class="btn btn-primary" type="button">Add budget</button>
           </div>
         </div>
-
+        <div id="budgets-summary" class="summary-grid"></div>
+        <div id="budgets-alerts" class="alerts-list"></div>
         <div class="table-wrap">
-          <table class="data-table" aria-label="Firefly III instances">
+          <table class="data-table" aria-label="Budgets">
             <thead>
               <tr>
-                <th scope="col">Instance</th>
-                <th scope="col">Base URL</th>
-                <th scope="col">Source account</th>
-                <th scope="col">Categories</th>
+                <th scope="col">Category</th>
+                <th scope="col">Limit</th>
+                <th scope="col">Spent</th>
+                <th scope="col">Remaining</th>
+                <th scope="col">Progress</th>
                 <th scope="col">Status</th>
                 <th scope="col">Actions</th>
               </tr>
             </thead>
-            <tbody id="firefly-instances-body"></tbody>
+            <tbody id="budgets-body"></tbody>
           </table>
         </div>
+        <div class="list-footer">
+          <span id="budgets-count" class="muted small"></span>
+          <div id="budgets-pager" class="pager" role="group" aria-label="Budget pagination" hidden></div>
+        </div>
+      </section>
 
-        <section id="firefly-categories-section" class="section" hidden>
-          <div class="section-head">
-            <h3 id="firefly-categories-title" class="section-title">Synced categories</h3>
+      <section class="view" data-view="categories" aria-labelledby="categories-heading" hidden>
+        <div class="view-head">
+          <div>
+            <h2 id="categories-heading">Categories</h2>
+            <p class="muted">Your categories are used for budgets, reports, and AI classification of SMS transactions.</p>
           </div>
-          <div id="firefly-categories" class="pill-row pill-wrap"></div>
+          <div class="filters" role="group" aria-label="Category actions">
+            <button id="categories-refresh" class="btn" type="button">Refresh</button>
+            <button id="category-add-btn" class="btn btn-primary" type="button">Add category</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table" aria-label="Categories">
+            <thead>
+              <tr>
+                <th scope="col">Name</th>
+                <th scope="col">Slug</th>
+                <th scope="col">Source</th>
+                <th scope="col">Created</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="categories-body"></tbody>
+          </table>
+        </div>
+        <div class="list-footer">
+          <span id="categories-count" class="muted small"></span>
+          <div id="categories-pager" class="pager" role="group" aria-label="Category pagination" hidden></div>
+        </div>
+      </section>
+
+      <section class="view" data-view="reports" aria-labelledby="reports-heading" hidden>
+        <div class="view-head">
+          <div>
+            <h2 id="reports-heading">Reports</h2>
+            <p class="muted">Spending, budget performance, and category trends at a glance.</p>
+          </div>
+          <div class="filters" role="group" aria-label="Report controls">
+            <div class="field month-field">
+              <span>Month</span>
+              <div class="month-stepper" role="group" aria-label="Report month">
+                <button id="reports-prev-month" class="btn month-step-btn" type="button" aria-label="Previous month" title="Previous month">‹</button>
+                <button id="reports-month-btn" class="btn month-picker-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="reports-month-popover" aria-label="Choose report month">
+                  <span id="reports-month-label">Month</span>
+                  <svg class="month-picker-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <rect x="2.5" y="3.5" width="11" height="10" rx="2" stroke="currentColor" stroke-width="1.2"/>
+                    <path d="M5 2v3M11 2v3M2.5 6.5h11" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
+                  </svg>
+                </button>
+                <button id="reports-next-month" class="btn month-step-btn" type="button" aria-label="Next month" title="Next month">›</button>
+                <button id="reports-current-month" class="btn month-today-btn" type="button">This month</button>
+                <div id="reports-month-popover" class="month-popover" role="dialog" aria-label="Choose report month" hidden>
+                  <div class="month-popover-head">
+                    <button id="reports-year-prev" class="btn icon-btn" type="button" aria-label="Previous year">‹</button>
+                    <span id="reports-year-label" class="month-popover-title"></span>
+                    <button id="reports-year-next" class="btn icon-btn" type="button" aria-label="Next year">›</button>
+                  </div>
+                  <div id="reports-month-grid" class="month-grid"></div>
+                </div>
+              </div>
+            </div>
+            <label class="field">
+              <span>Range</span>
+              <select id="reports-range">
+                <option value="3">3 months</option>
+                <option value="6" selected>6 months</option>
+                <option value="12">12 months</option>
+              </select>
+            </label>
+            <button id="reports-refresh" class="btn" type="button">Refresh</button>
+          </div>
+        </div>
+        <div id="reports-summary" class="report-stats"></div>
+        <div id="reports-alerts" class="alerts-list"></div>
+
+        <section class="panel report-panel" aria-labelledby="reports-trend-title">
+          <div class="panel-head">
+            <div>
+              <h3 id="reports-trend-title">Spending vs budget</h3>
+              <p id="reports-trend-subtitle" class="muted small"></p>
+            </div>
+            <div class="report-legend" aria-hidden="true">
+              <span><i class="legend-swatch legend-spending"></i>Spending</span>
+              <span id="reports-budget-legend"><i class="legend-swatch legend-budget"></i>Budget</span>
+            </div>
+          </div>
+          <div id="reports-trend" class="chart-host report-chart-host"></div>
         </section>
 
-        <section id="firefly-syncs-section" class="section" aria-labelledby="firefly-syncs-title">
-          <div class="section-head">
-            <h3 id="firefly-syncs-title" class="section-title">Posted transactions</h3>
+        <div class="reports-grid">
+          <section class="panel report-panel" aria-labelledby="reports-budget-title">
+            <div class="panel-head">
+              <h3 id="reports-budget-title">Budget performance</h3>
+              <span id="reports-budget-meta" class="muted small"></span>
+            </div>
+            <div id="reports-budgets" class="report-list"></div>
+          </section>
+          <section class="panel report-panel" aria-labelledby="reports-category-chart-title">
+            <div class="panel-head">
+              <h3 id="reports-category-chart-title">Spending by category</h3>
+              <span id="reports-category-meta" class="muted small"></span>
+            </div>
+            <div id="reports-category-chart" class="report-list"></div>
+          </section>
+        </div>
+
+        <div class="reports-grid">
+          <section class="panel report-panel" aria-labelledby="reports-daily-title">
+            <div class="panel-head">
+              <h3 id="reports-daily-title">Daily spending</h3>
+              <span id="reports-daily-meta" class="muted small"></span>
+            </div>
+            <div id="reports-daily" class="calendar-host"></div>
+          </section>
+          <section class="panel report-panel" aria-labelledby="reports-merchants-title">
+            <div class="panel-head">
+              <h3 id="reports-merchants-title">Top merchants</h3>
+              <span id="reports-merchant-meta" class="muted small"></span>
+            </div>
+            <div id="reports-merchants" class="report-list"></div>
+          </section>
+        </div>
+
+        <div id="reports-unconverted" class="muted small"></div>
+      </section>
+
+      <section class="view" data-view="recurring" aria-labelledby="recurring-heading" hidden>
+        <div class="view-head">
+          <div>
+            <h2 id="recurring-heading">Recurring</h2>
+            <p class="muted">Templates that materialize transactions on a schedule (also run by the daily cron).</p>
           </div>
-          <div class="table-wrap">
-            <table class="data-table" aria-label="Firefly III posted transactions">
-              <thead>
-                <tr>
-                  <th scope="col">Transaction</th>
-                  <th scope="col">Firefly ID</th>
-                  <th scope="col">Posted amount</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Updated</th>
-                  <th scope="col">Actions</th>
-                </tr>
-              </thead>
-              <tbody id="firefly-syncs-body"></tbody>
+          <div class="filters" role="group" aria-label="Recurring actions">
+            <button id="recurring-run-due" class="btn" type="button">Run due</button>
+            <button id="recurring-refresh" class="btn" type="button">Refresh</button>
+            <button id="recurring-add-btn" class="btn btn-primary" type="button">Add template</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table" aria-label="Recurring templates">
+            <thead>
+              <tr>
+                <th scope="col">Merchant / type</th>
+                <th scope="col">Amount</th>
+                <th scope="col">Category</th>
+                <th scope="col">Frequency</th>
+                <th scope="col">Next run</th>
+                <th scope="col">Status</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="recurring-body"></tbody>
+          </table>
+        </div>
+        <div class="list-footer">
+          <span id="recurring-count" class="muted small"></span>
+          <div id="recurring-pager" class="pager" role="group" aria-label="Recurring pagination" hidden></div>
+        </div>
+      </section>
+
+      <section class="view" data-view="settings" aria-labelledby="settings-heading" hidden>
+        <div class="view-head">
+          <div>
+            <h2 id="settings-heading">Settings</h2>
+            <p class="muted">Account, base currency, manual FX rates, and API tokens.</p>
+          </div>
+          <div class="filters" role="group" aria-label="Settings actions">
+            <button id="logout-btn" class="btn" type="button">Sign out</button>
+          </div>
+        </div>
+        <div class="settings-grid">
+          <section class="panel" aria-labelledby="settings-profile-title">
+            <div class="panel-head"><h3 id="settings-profile-title">Profile</h3></div>
+            <form id="profile-form" class="inline-form">
+              <div id="profile-error" class="form-error" role="alert" hidden></div>
+              <label class="field"><span>Email</span><input id="profile-email" disabled></label>
+              <label class="field"><span>Display name</span><input id="profile-name" maxlength="120" autocomplete="off"></label>
+              <label class="field"><span>Base currency</span><input id="profile-currency" maxlength="3" autocapitalize="characters" autocomplete="off"></label>
+              <p class="muted small">Budgets and reports convert other currencies into this base currency using your manual FX rates.</p>
+              <div><button id="profile-submit" class="btn btn-primary" type="submit">Save profile</button></div>
+            </form>
+          </section>
+          <section class="panel" aria-labelledby="settings-tokens-title">
+            <div class="panel-head"><h3 id="settings-tokens-title">API tokens</h3></div>
+            <form id="token-form" class="inline-form">
+              <div id="token-error" class="form-error" role="alert" hidden></div>
+              <label class="field"><span>Token name</span><input id="token-name" required maxlength="120" placeholder="iPhone Shortcut" autocomplete="off"></label>
+              <div><button id="token-submit" class="btn btn-primary" type="submit">Create token</button></div>
+              <div id="token-created" class="token-box" hidden></div>
+            </form>
+            <div id="tokens-list" class="token-list"></div>
+            <div class="list-footer">
+              <span id="tokens-count" class="muted small"></span>
+              <div id="tokens-pager" class="pager" role="group" aria-label="API token pagination" hidden></div>
+            </div>
+          </section>
+        </div>
+        <section class="panel settings-panel" aria-labelledby="settings-fx-title">
+          <div class="panel-head"><h3 id="settings-fx-title">Manual FX rates</h3><span id="fx-base" class="muted small"></span></div>
+          <form id="fx-form" class="inline-form fx-form">
+            <div id="fx-error" class="form-error" role="alert" hidden></div>
+            <label class="field"><span>Currency</span><input id="fx-currency" required maxlength="3" placeholder="INR" autocapitalize="characters" autocomplete="off"></label>
+            <label class="field"><span>Rate to base</span><input id="fx-rate" required inputmode="decimal" placeholder="0.012" autocomplete="off"></label>
+            <label class="field"><span>Effective date</span><input id="fx-date" type="date"></label>
+            <div><button id="fx-submit" class="btn btn-primary" type="submit">Save rate</button></div>
+          </form>
+          <div class="table-wrap table-wrap-flush">
+            <table class="data-table" aria-label="FX rates">
+              <thead><tr><th scope="col">Currency</th><th scope="col">Rate</th><th scope="col">Effective date</th><th scope="col">Actions</th></tr></thead>
+              <tbody id="fx-body"></tbody>
             </table>
+          </div>
+          <div class="list-footer">
+            <span id="fx-count" class="muted small"></span>
+            <div id="fx-pager" class="pager" role="group" aria-label="FX rate pagination" hidden></div>
           </div>
         </section>
       </section>
@@ -300,6 +626,27 @@
       </div>
     </div>
   </div>
+
+  <!-- Command palette -->
+  <dialog id="command-dialog" class="command-dialog" aria-labelledby="command-title">
+    <div class="command-shell">
+      <h2 id="command-title" class="sr-only">Command palette</h2>
+      <div class="command-search-row">
+        <svg class="command-search-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+          <circle cx="7" cy="7" r="4.5"></circle>
+          <path d="M10.5 10.5L14 14"></path>
+        </svg>
+        <input id="command-input" type="text" role="combobox" aria-expanded="true" aria-controls="command-results" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Search pages, transactions, messages…">
+        <kbd>Esc</kbd>
+      </div>
+      <div id="command-results" class="command-results" role="listbox" aria-label="Search results"></div>
+      <div class="command-footer">
+        <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
+        <span><kbd>↵</kbd> open</span>
+        <span><kbd>esc</kbd> close</span>
+      </div>
+    </div>
+  </dialog>
 
   <!-- Ingest SMS -->
   <dialog id="ingest-dialog" class="drawer" aria-labelledby="ingest-title">
@@ -333,7 +680,7 @@
           </label>
           <label class="field">
             <span>Currency <em>optional</em></span>
-            <input id="ingest-currency" name="currency" maxlength="3" placeholder="USD" autocapitalize="characters" autocomplete="off">
+            <input id="ingest-currency" name="currency" maxlength="3" placeholder="INR" autocapitalize="characters" autocomplete="off">
           </label>
           <label class="field">
             <span>Idempotency key <em>optional</em></span>
@@ -376,42 +723,6 @@
     <div id="transaction-detail" class="drawer-body"></div>
   </dialog>
 
-  <!-- Firefly III instance -->
-  <dialog id="firefly-dialog" class="drawer" aria-labelledby="firefly-dialog-title">
-    <form id="firefly-form" class="drawer-form">
-      <div class="drawer-head">
-        <div>
-          <p class="eyebrow">Firefly III</p>
-          <h2 id="firefly-dialog-title">Connect an instance</h2>
-        </div>
-        <button class="btn btn-ghost icon-btn" type="button" data-close aria-label="Close">✕</button>
-      </div>
-      <div class="drawer-body">
-        <p class="muted help">The personal access token is encrypted at rest and never returned by the API. Connecting validates access and syncs Firefly's categories; the new instance becomes active. Accepted expenses are posted as withdrawals from the configured asset account.</p>
-        <div id="firefly-error" class="form-error" role="alert" hidden></div>
-        <label class="field">
-          <span>Name</span>
-          <input id="firefly-name" name="name" required maxlength="120" placeholder="Home Firefly" autocomplete="off">
-        </label>
-        <label class="field">
-          <span>Base URL</span>
-          <input id="firefly-base-url" name="baseUrl" type="url" required maxlength="500" placeholder="https://firefly.example.com" autocomplete="off">
-        </label>
-        <label class="field">
-          <span>Personal access token</span>
-          <input id="firefly-token" name="token" type="password" required maxlength="4096" placeholder="Firefly III API token" autocomplete="off">
-        </label>
-        <label class="field">
-          <span>Source asset account</span>
-          <input id="firefly-source-account" name="sourceAccount" required maxlength="255" placeholder="Checking Account" autocomplete="off">
-        </label>
-      </div>
-      <div class="drawer-foot">
-        <button class="btn" type="button" data-close>Cancel</button>
-        <button id="firefly-submit" class="btn btn-primary" type="submit">Connect</button>
-      </div>
-    </form>
-  </dialog>
 
   <!-- Edit transaction -->
   <dialog id="transaction-edit-dialog" class="drawer" aria-labelledby="transaction-edit-title">
@@ -424,7 +735,7 @@
         <button class="btn btn-ghost icon-btn" type="button" data-close aria-label="Close">✕</button>
       </div>
       <div class="drawer-body">
-        <p class="muted help">Changes to an accepted expense are also pushed to Firefly III, updating the Firefly transaction and the stored posted payload.</p>
+        <p class="muted help">Update the extracted transaction fields. Changes apply immediately to budgets and reports.</p>
         <div id="transaction-edit-error" class="form-error" role="alert" hidden></div>
         <div class="field-grid">
           <label class="field">
@@ -441,7 +752,7 @@
           </label>
           <label class="field">
             <span>Currency</span>
-            <input id="edit-currency" name="currency" required maxlength="3" placeholder="USD" autocapitalize="characters" autocomplete="off">
+            <input id="edit-currency" name="currency" required maxlength="3" placeholder="INR" autocapitalize="characters" autocomplete="off">
           </label>
           <label class="field">
             <span>Transaction date</span>
@@ -459,6 +770,24 @@
             <span>Card last 4</span>
             <input id="edit-card-last4" name="cardLast4" maxlength="4" inputmode="numeric" placeholder="1234" autocomplete="off">
           </label>
+          <label class="field">
+            <span>Type</span>
+            <select id="edit-type" name="type">
+              <option value="expense">expense</option>
+              <option value="refund">refund</option>
+              <option value="transfer">transfer</option>
+              <option value="fee">fee</option>
+              <option value="cash_withdrawal">cash withdrawal</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Tags <em>comma separated</em></span>
+            <input id="edit-tags" name="tags" maxlength="200" placeholder="work, food" autocomplete="off">
+          </label>
+          <label class="field field-full">
+            <span>Notes</span>
+            <textarea id="edit-notes" name="notes" rows="2" maxlength="500"></textarea>
+          </label>
         </div>
       </div>
       <div class="drawer-foot">
@@ -468,26 +797,192 @@
     </form>
   </dialog>
 
-  <!-- API key -->
-  <dialog id="api-key-dialog" class="modal" aria-labelledby="api-key-title">
-    <form id="api-key-form" class="modal-form">
+  <!-- Create manual transaction -->
+  <dialog id="transaction-create-dialog" class="drawer" aria-labelledby="transaction-create-title">
+    <form id="transaction-create-form" class="drawer-form">
       <div class="drawer-head">
         <div>
-          <p class="eyebrow">Authentication</p>
-          <h2 id="api-key-title">API key</h2>
+          <p class="eyebrow">New</p>
+          <h2 id="transaction-create-title">Add transaction</h2>
         </div>
         <button class="btn btn-ghost icon-btn" type="button" data-close aria-label="Close">✕</button>
       </div>
       <div class="drawer-body">
-        <p class="muted help">Stored in this browser only and sent as <code>X-API-Key</code> with every <code>/v1</code> request. Needed when the Worker has <code>API_KEY</code> configured.</p>
+        <div id="transaction-create-error" class="form-error" role="alert" hidden></div>
+        <div class="field-grid">
+          <label class="field">
+            <span>Type</span>
+            <select id="create-type" required>
+              <option value="expense">expense</option>
+              <option value="refund">refund</option>
+              <option value="transfer">transfer</option>
+              <option value="fee">fee</option>
+              <option value="cash_withdrawal">cash withdrawal</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Amount</span>
+            <input id="create-amount" required inputmode="decimal" placeholder="45.60" autocomplete="off">
+          </label>
+          <label class="field">
+            <span>Currency</span>
+            <input id="create-currency" maxlength="3" placeholder="INR" autocapitalize="characters" autocomplete="off">
+          </label>
+          <label class="field">
+            <span>Date</span>
+            <input id="create-date" type="date" required>
+          </label>
+          <label class="field">
+            <span>Merchant</span>
+            <input id="create-merchant" maxlength="200" placeholder="Whole Foods" autocomplete="off">
+          </label>
+          <label class="field">
+            <span>Category</span>
+            <select id="create-category"><option value="">Uncategorized</option></select>
+          </label>
+          <label class="field">
+            <span>Tags <em>comma separated</em></span>
+            <input id="create-tags" maxlength="200" placeholder="work, food" autocomplete="off">
+          </label>
+          <label class="field">
+            <span>Account <em>optional</em></span>
+            <input id="create-account" maxlength="120" placeholder="Visa" autocomplete="off">
+          </label>
+          <label class="field field-full">
+            <span>Notes <em>optional</em></span>
+            <textarea id="create-notes" rows="2" maxlength="500"></textarea>
+          </label>
+        </div>
+      </div>
+      <div class="drawer-foot">
+        <button class="btn" type="button" data-close>Cancel</button>
+        <button id="transaction-create-submit" class="btn btn-primary" type="submit">Add transaction</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Budget dialog -->
+  <dialog id="budget-dialog" class="drawer" aria-labelledby="budget-title">
+    <form id="budget-form" class="drawer-form">
+      <div class="drawer-head">
+        <div>
+          <p class="eyebrow">Budget</p>
+          <h2 id="budget-title">Add monthly budget</h2>
+        </div>
+        <button class="btn btn-ghost icon-btn" type="button" data-close aria-label="Close">✕</button>
+      </div>
+      <div class="drawer-body">
+        <p class="muted help">The limit applies to every month in your base currency. Use per-month overrides for special months.</p>
+        <div id="budget-error" class="form-error" role="alert" hidden></div>
         <label class="field">
-          <span>API key</span>
-          <input id="api-key-input" type="password" autocomplete="off" placeholder="Paste API key">
+          <span>Category</span>
+          <select id="budget-category" required><option value="">Select category</option></select>
+        </label>
+        <label class="field">
+          <span>Monthly limit</span>
+          <input id="budget-amount" required inputmode="decimal" placeholder="250.00" autocomplete="off">
+        </label>
+        <label class="field">
+          <span>Alert threshold (%)</span>
+          <input id="budget-threshold" type="number" min="1" max="100" value="80" required>
         </label>
       </div>
       <div class="drawer-foot">
-        <button id="api-key-clear" class="btn btn-ghost" type="button">Clear key</button>
-        <button class="btn btn-primary" type="submit">Save key</button>
+        <button class="btn" type="button" data-close>Cancel</button>
+        <button id="budget-submit" class="btn btn-primary" type="submit">Save budget</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Category dialog -->
+  <dialog id="category-dialog" class="modal" aria-labelledby="category-title">
+    <form id="category-form" class="modal-form">
+      <div class="drawer-head">
+        <div>
+          <p class="eyebrow">Category</p>
+          <h2 id="category-title">Add category</h2>
+        </div>
+        <button class="btn btn-ghost icon-btn" type="button" data-close aria-label="Close">✕</button>
+      </div>
+      <div class="drawer-body">
+        <div id="category-error" class="form-error" role="alert" hidden></div>
+        <label class="field">
+          <span>Name</span>
+          <input id="category-name" required maxlength="60" placeholder="Coffee" autocomplete="off">
+        </label>
+      </div>
+      <div class="drawer-foot">
+        <button class="btn" type="button" data-close>Cancel</button>
+        <button id="category-submit" class="btn btn-primary" type="submit">Add category</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Recurring dialog -->
+  <dialog id="recurring-dialog" class="drawer" aria-labelledby="recurring-dialog-title">
+    <form id="recurring-form" class="drawer-form">
+      <div class="drawer-head">
+        <div>
+          <p class="eyebrow">Recurring</p>
+          <h2 id="recurring-dialog-title">Add recurring template</h2>
+        </div>
+        <button class="btn btn-ghost icon-btn" type="button" data-close aria-label="Close">✕</button>
+      </div>
+      <div class="drawer-body">
+        <div id="recurring-error" class="form-error" role="alert" hidden></div>
+        <div class="field-grid">
+          <label class="field">
+            <span>Type</span>
+            <select id="recurring-type" required>
+              <option value="expense">expense</option>
+              <option value="refund">refund</option>
+              <option value="transfer">transfer</option>
+              <option value="fee">fee</option>
+              <option value="cash_withdrawal">cash withdrawal</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Amount</span>
+            <input id="recurring-amount" required inputmode="decimal" placeholder="15.00" autocomplete="off">
+          </label>
+          <label class="field">
+            <span>Currency</span>
+            <input id="recurring-currency" maxlength="3" placeholder="INR" autocapitalize="characters" autocomplete="off">
+          </label>
+          <label class="field">
+            <span>Frequency</span>
+            <select id="recurring-frequency" required>
+              <option value="monthly">monthly</option>
+              <option value="weekly">weekly</option>
+              <option value="yearly">yearly</option>
+              <option value="daily">daily</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Next run date</span>
+            <input id="recurring-next-date" type="date" required>
+          </label>
+          <label class="field">
+            <span>Merchant</span>
+            <input id="recurring-merchant" maxlength="200" placeholder="Streaming Co" autocomplete="off">
+          </label>
+          <label class="field">
+            <span>Category</span>
+            <select id="recurring-category"><option value="">Uncategorized</option></select>
+          </label>
+          <label class="field">
+            <span>Tags <em>comma separated</em></span>
+            <input id="recurring-tags" maxlength="200" placeholder="subscription" autocomplete="off">
+          </label>
+          <label class="field field-full">
+            <span>Notes <em>optional</em></span>
+            <textarea id="recurring-notes" rows="2" maxlength="500"></textarea>
+          </label>
+        </div>
+      </div>
+      <div class="drawer-foot">
+        <button class="btn" type="button" data-close>Cancel</button>
+        <button id="recurring-submit" class="btn btn-primary" type="submit">Add template</button>
       </div>
     </form>
   </dialog>

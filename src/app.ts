@@ -2,13 +2,23 @@ import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import type { AppDependencies } from './deps';
+import { ensureLegacyUser, findApiTokenUser, findSessionUser } from './db/users';
+import { hashToken } from './domain/auth';
 import { apiKeysMatch } from './http/auth';
 import { ApiError, errorBody } from './http/errors';
 import type { AppContext } from './http/types';
-import { createFireflyRoutes } from './routes/firefly';
+import { createAuthRoutes, extractAuthToken } from './routes/auth';
+import { createBudgetRoutes } from './routes/budgets';
+import { createCategoryRoutes } from './routes/categories';
+import { createFxRoutes } from './routes/fx';
 import { createMessageRoutes } from './routes/messages';
+import { createMetaRoutes } from './routes/meta';
 import { createOverviewRoutes } from './routes/overview';
+import { createRecurringRoutes } from './routes/recurring';
+import { createReportRoutes } from './routes/reports';
+import { createSearchRoutes } from './routes/search';
 import { createTransactionRoutes } from './routes/transactions';
+import { openApiDocument } from './openapi';
 
 export function createApp(deps: AppDependencies = {}): Hono<AppContext> {
   const app = new Hono<AppContext>();
@@ -48,31 +58,62 @@ export function createApp(deps: AppDependencies = {}): Hono<AppContext> {
     }
   });
 
-  // Optional API key auth for all /v1/* routes (disabled when API_KEY is unset).
+  // Multi-user auth for /v1/*: session cookie, session Bearer token, API token,
+  // or the legacy single-owner API_KEY (mapped to a local owner account).
   app.use('/v1/*', async (c, next) => {
-    const expected = c.env.API_KEY?.trim();
-    if (!expected) return next();
-    const authorization = c.req.header('authorization');
-    const bearer =
-      authorization && authorization.slice(0, 7).toLowerCase() === 'bearer '
-        ? authorization.slice(7).trim()
-        : undefined;
-    const provided = bearer ?? c.req.header('x-api-key')?.trim();
-    if (!provided || !(await apiKeysMatch(provided, expected))) {
-      throw new ApiError(401, 'unauthorized', 'Missing or invalid API key');
+    const path = new URL(c.req.url).pathname;
+    if (
+      path === '/v1/auth/register' ||
+      path === '/v1/auth/login' ||
+      path === '/v1/auth/logout'
+    ) {
+      return next();
     }
-    return next();
+    const now = deps.now ? deps.now() : Date.now();
+    const token = extractAuthToken(c);
+    if (token) {
+      const tokenHash = await hashToken(token);
+      const sessionUser = await findSessionUser(c.env.DB, tokenHash, now);
+      if (sessionUser) {
+        c.set('userId', sessionUser.id);
+        c.set('user', sessionUser);
+        return next();
+      }
+      const apiTokenUser = await findApiTokenUser(c.env.DB, tokenHash, now);
+      if (apiTokenUser) {
+        c.set('userId', apiTokenUser.id);
+        c.set('user', apiTokenUser);
+        return next();
+      }
+      const expected = c.env.API_KEY?.trim();
+      if (expected && (await apiKeysMatch(token, expected))) {
+        const legacy = await ensureLegacyUser(c.env.DB, now);
+        c.set('userId', legacy.id);
+        c.set('user', legacy);
+        return next();
+      }
+    }
+    throw new ApiError(401, 'unauthorized', 'Authentication required');
   });
 
   app.get('/healthz', async (c) => {
     await c.env.DB.prepare('SELECT 1').first();
-    return c.json({ data: { status: 'ok', service: 'cf-expense', time: new Date().toISOString() } });
+    return c.json({ data: { status: 'ok', service: 'outlay', time: new Date().toISOString() } });
   });
 
+  app.get('/openapi.json', (c) => c.json(openApiDocument));
+
+  app.route('/v1/auth', createAuthRoutes(deps));
+  app.route('/v1/categories', createCategoryRoutes(deps));
+  app.route('/v1/budgets', createBudgetRoutes(deps));
+  app.route('/v1/fx-rates', createFxRoutes(deps));
+  app.route('/v1/recurring', createRecurringRoutes(deps));
+  app.route('/v1/reports', createReportRoutes(deps));
   app.route('/v1/messages', createMessageRoutes(deps));
   app.route('/v1/transactions', createTransactionRoutes(deps));
-  app.route('/v1/firefly', createFireflyRoutes(deps));
-  app.route('/v1/overview', createOverviewRoutes());
+  app.route('/v1/overview', createOverviewRoutes(deps));
+  app.route('/v1/meta', createMetaRoutes(deps));
+  app.route('/v1/search', createSearchRoutes(deps));
 
   app.notFound((c) =>
     c.json(

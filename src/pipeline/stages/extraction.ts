@@ -19,8 +19,6 @@ const CATEGORY_OPTIONS = [
   'insurance',
   'subscriptions',
   'fees',
-  'salary',
-  'interest',
   'transfer',
   'cash',
   'refunds',
@@ -68,7 +66,7 @@ export const EXTRACTION_FIELDS = {
   category: {
     type: 'enum',
     enum: [...CATEGORY_OPTIONS],
-    instructions: 'Best spending or income category for the transaction. Return null if unclear.',
+    instructions: 'Best spending category for the transaction. Return null if unclear.',
   },
   reference: {
     type: 'text',

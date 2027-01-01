@@ -1,5 +1,5 @@
 import type { AiProvider } from '../ai/provider';
-import { findActiveFireflyInstance, listFireflyCategories } from '../db/firefly';
+import { listCategories } from '../db/categories';
 import { insertRunningRun, prepareFailOrphanedRuns } from '../db/pipeline-runs';
 import { claimPendingMessage, findMessageById } from '../db/messages';
 import { prepareUpsertTransaction } from '../db/transactions';
@@ -7,11 +7,9 @@ import type { MessageRecord, TransactionRecord } from '../domain/types';
 import type { PipelineConfig } from '../pipeline/config';
 import { PipelineFailure, runPipeline, type PipelineResult } from '../pipeline/run';
 import type { StageContext } from '../pipeline/stage-runner';
-import { syncTransactionForMessage } from './firefly-sync';
 
 export interface ProcessorConfigEnv {
   DB: D1Database;
-  TOKEN_ENCRYPTION_KEY?: string;
 }
 
 export interface ProcessorDeps {
@@ -20,7 +18,6 @@ export interface ProcessorDeps {
   now: () => number;
   generateId: () => string;
   sleep: (ms: number) => Promise<void>;
-  fetch?: typeof fetch;
 }
 
 function resultPayload(result: PipelineResult): Record<string, unknown> {
@@ -73,9 +70,11 @@ export async function runClaimedMessage(
       sleep: deps.sleep,
       now: deps.now,
     };
-    // Synced Firefly III categories drive the classification category choice.
-    const activeFirefly = await findActiveFireflyInstance(db);
-    const categories = activeFirefly ? await listFireflyCategories(db, activeFirefly.id) : [];
+    // Built-in user categories drive the classification category choice.
+    const userCategories = await listCategories(db, message.userId);
+    const categories = userCategories
+      .filter((category) => category.slug !== 'uncategorized')
+      .map((category) => ({ id: category.id, slug: category.slug, name: category.name }));
     const result = await runPipeline(message, stageCtx, deps.config, { categories });
     await persistSuccess(env, message, runId, result, deps);
     console.log(
@@ -88,22 +87,6 @@ export async function runClaimedMessage(
         durationMs: deps.now() - startedAt,
       }),
     );
-    if (result.outcome !== 'not_transaction') {
-      try {
-        await syncTransactionForMessage(env, messageId, {
-          fetch: deps.fetch,
-          now: deps.now,
-        });
-      } catch (err) {
-        console.error(
-          JSON.stringify({
-            event: 'firefly.sync_error',
-            messageId,
-            error: err instanceof Error ? err.message : String(err),
-          }),
-        );
-      }
-    }
   } catch (err) {
     const trace = err instanceof PipelineFailure ? err.trace : [];
     const errorText = err instanceof Error ? err.message : String(err);
@@ -150,7 +133,10 @@ async function persistSuccess(
     const validation = result.validation;
     const transaction: TransactionRecord = {
       id: deps.generateId(),
+      userId: message.userId,
       messageId: message.id,
+      source: 'sms',
+      recurringId: null,
       type: result.classification?.type ?? 'unknown',
       status: validation.status,
       amountMinor: validation.amountMinor,
@@ -163,6 +149,8 @@ async function persistSuccess(
       category: validation.category,
       reference: validation.reference,
       balanceMinor: validation.balanceMinor,
+      notes: validation.details.notes,
+      tags: [],
       confidence: validation.confidence,
       validationFlags: validation.flags,
       details: validation.details as unknown as Record<string, unknown>,

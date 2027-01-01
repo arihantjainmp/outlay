@@ -3,19 +3,44 @@ import type { AiDecisionRequest, AiExtractionRequest, AiProvider } from '../src/
 import { AiProviderError } from '../src/ai/provider';
 import type { AppEnv } from '../src/env';
 import type { StageName } from '../src/domain/types';
+import { sha256Hex } from '../src/domain/hash';
 import type { AppHono } from '../src/http/types';
 
 export const noSleep = async (_ms: number): Promise<void> => {};
+export const TEST_SESSION_TOKEN = 'test-session-token';
 
-/** Clears all application tables between tests (D1 storage is shared in the test worker). */
+/** Clears all application tables and seeds a default test account/session. */
 export async function resetDatabase(db: D1Database): Promise<void> {
   await db.batch([
-    db.prepare('DELETE FROM firefly_syncs'),
-    db.prepare('DELETE FROM firefly_categories'),
-    db.prepare('DELETE FROM firefly_instances'),
+    db.prepare('DELETE FROM recurring_occurrences'),
+    db.prepare('DELETE FROM recurring_transactions'),
+    db.prepare('DELETE FROM fx_rates'),
+    db.prepare('DELETE FROM budget_overrides'),
+    db.prepare('DELETE FROM budgets'),
+    db.prepare('DELETE FROM transaction_idempotency'),
     db.prepare('DELETE FROM transactions'),
     db.prepare('DELETE FROM pipeline_runs'),
     db.prepare('DELETE FROM messages'),
+    db.prepare('DELETE FROM categories'),
+    db.prepare('DELETE FROM api_tokens'),
+    db.prepare('DELETE FROM sessions'),
+    db.prepare('DELETE FROM users'),
+  ]);
+  const now = Date.now();
+  const tokenHash = await sha256Hex(TEST_SESSION_TOKEN);
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO users (id, email, password_hash, display_name, base_currency, created_at, updated_at)
+         VALUES ('test-user', 'test@example.com', 'unused', 'Test User', 'USD', ?, ?)`,
+      )
+      .bind(now, now),
+    db
+      .prepare(
+        `INSERT INTO sessions (token_hash, user_id, expires_at, created_at, last_seen_at)
+         VALUES (?, 'test-user', ?, ?, ?)`,
+      )
+      .bind(tokenHash, now + 365 * 24 * 60 * 60 * 1000, now, now),
   ]);
 }
 
@@ -212,6 +237,8 @@ export interface ApiOptions {
   body?: unknown;
   headers?: Record<string, string>;
   ctx?: ExecutionContext;
+  /** Set false to omit the default test session Authorization header. */
+  auth?: boolean;
 }
 
 /**
@@ -226,6 +253,11 @@ export async function api<T = unknown>(
   options: ApiOptions = {},
 ): Promise<{ res: Response; json: T }> {
   const headers: Record<string, string> = { ...options.headers };
+  const hasExplicitAuth =
+    headers.authorization !== undefined || headers['x-api-key'] !== undefined || headers.cookie !== undefined;
+  if (options.auth !== false && !hasExplicitAuth) {
+    headers.authorization = `Bearer ${TEST_SESSION_TOKEN}`;
+  }
   const init: RequestInit = { method, headers };
   if (options.body !== undefined) {
     headers['content-type'] = 'application/json';

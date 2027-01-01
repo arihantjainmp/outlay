@@ -2,6 +2,7 @@ import type { MessageOutcome, MessageRecord, MessageStatus } from '../domain/typ
 
 interface MessageRow {
   id: string;
+  user_id: string;
   sender: string;
   body: string;
   received_at: number;
@@ -32,6 +33,7 @@ function mapMessageRow(row: MessageRow): MessageRecord {
   }
   return {
     id: row.id,
+    userId: row.user_id,
     sender: row.sender,
     body: row.body,
     receivedAt: row.received_at,
@@ -51,6 +53,7 @@ function mapMessageRow(row: MessageRow): MessageRecord {
 
 export interface NewMessage {
   id: string;
+  userId: string;
   sender: string;
   body: string;
   receivedAt: number;
@@ -65,11 +68,12 @@ export async function insertMessage(db: D1Database, message: NewMessage): Promis
   await db
     .prepare(
       `INSERT INTO messages
-        (id, sender, body, received_at, location, metadata, content_hash, idempotency_key, status, outcome, attempts, last_error, created_at, updated_at, processed_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', NULL, 0, NULL, ?, ?, NULL)`,
+        (id, user_id, sender, body, received_at, location, metadata, content_hash, idempotency_key, status, outcome, attempts, last_error, created_at, updated_at, processed_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', NULL, 0, NULL, ?, ?, NULL)`,
     )
     .bind(
       message.id,
+      message.userId,
       message.sender,
       message.body,
       message.receivedAt,
@@ -83,8 +87,17 @@ export async function insertMessage(db: D1Database, message: NewMessage): Promis
     .run();
 }
 
-export async function findMessageById(db: D1Database, id: string): Promise<MessageRecord | null> {
-  const row = await db.prepare('SELECT * FROM messages WHERE id = ?').bind(id).first<MessageRow>();
+export async function findMessageById(
+  db: D1Database,
+  id: string,
+  userId?: string,
+): Promise<MessageRecord | null> {
+  const row = userId
+    ? await db
+        .prepare('SELECT * FROM messages WHERE id = ? AND user_id = ?')
+        .bind(id, userId)
+        .first<MessageRow>()
+    : await db.prepare('SELECT * FROM messages WHERE id = ?').bind(id).first<MessageRow>();
   return row ? mapMessageRow(row) : null;
 }
 
@@ -95,55 +108,101 @@ export async function findMessageById(db: D1Database, id: string): Promise<Messa
  */
 export async function findDuplicateMessage(
   db: D1Database,
+  userId: string,
   contentHash: string,
   idempotencyKey: string | null,
 ): Promise<MessageRecord | null> {
   const row = await db
     .prepare(
       `SELECT * FROM messages
-       WHERE content_hash = ? OR (? IS NOT NULL AND idempotency_key = ?)
+       WHERE user_id = ?
+         AND (content_hash = ? OR (? IS NOT NULL AND idempotency_key = ?))
        ORDER BY created_at ASC, id ASC
        LIMIT 1`,
     )
-    .bind(contentHash, idempotencyKey, idempotencyKey)
+    .bind(userId, contentHash, idempotencyKey, idempotencyKey)
     .first<MessageRow>();
   return row ? mapMessageRow(row) : null;
 }
 
 export interface MessageListFilters {
+  userId: string;
   status?: MessageStatus;
   outcome?: MessageOutcome;
+  sender?: string;
+  q?: string;
+  fromMs?: number;
+  toMs?: number;
   limit: number;
   cursor?: { createdAt: number; id: string };
+  offset?: number;
 }
 
 export async function listMessages(
   db: D1Database,
   filters: MessageListFilters,
-): Promise<{ items: MessageRecord[]; hasMore: boolean }> {
-  const conditions: string[] = [];
-  const binds: unknown[] = [];
+): Promise<{ items: MessageRecord[]; hasMore: boolean; total: number }> {
+  const filterConditions: string[] = ['user_id = ?'];
+  const filterBinds: unknown[] = [filters.userId];
   if (filters.status) {
-    conditions.push('status = ?');
-    binds.push(filters.status);
+    filterConditions.push('status = ?');
+    filterBinds.push(filters.status);
   }
   if (filters.outcome) {
-    conditions.push('outcome = ?');
-    binds.push(filters.outcome);
+    filterConditions.push('outcome = ?');
+    filterBinds.push(filters.outcome);
   }
+  if (filters.sender) {
+    filterConditions.push("LOWER(sender) LIKE ? ESCAPE '\\'");
+    const escaped = filters.sender.toLowerCase().replace(/[\\%_]/g, (char) => `\\${char}`);
+    filterBinds.push(`%${escaped}%`);
+  }
+  if (filters.q) {
+    filterConditions.push(
+      "(LOWER(sender) LIKE ? ESCAPE '\\' OR LOWER(body) LIKE ? ESCAPE '\\' OR LOWER(COALESCE(location, '')) LIKE ? ESCAPE '\\')",
+    );
+    const escaped = filters.q.toLowerCase().replace(/[\\%_]/g, (char) => `\\${char}`);
+    const pattern = `%${escaped}%`;
+    filterBinds.push(pattern, pattern, pattern);
+  }
+  if (filters.fromMs !== undefined) {
+    filterConditions.push('received_at >= ?');
+    filterBinds.push(filters.fromMs);
+  }
+  if (filters.toMs !== undefined) {
+    filterConditions.push('received_at <= ?');
+    filterBinds.push(filters.toMs);
+  }
+
+  const conditions = [...filterConditions];
+  const binds = [...filterBinds];
   if (filters.cursor) {
     conditions.push('(created_at < ? OR (created_at = ? AND id < ?))');
     binds.push(filters.cursor.createdAt, filters.cursor.createdAt, filters.cursor.id);
   }
-  const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-  const { results } = await db
-    .prepare(`SELECT * FROM messages ${where} ORDER BY created_at DESC, id DESC LIMIT ?`)
-    .bind(...binds, filters.limit + 1)
-    .all<MessageRow>();
+  const where = `WHERE ${conditions.join(' AND ')}`;
+  const filterWhere = `WHERE ${filterConditions.join(' AND ')}`;
+  const pageBinds = [...binds, filters.limit + 1];
+  let paginationSql = 'LIMIT ?';
+  if (filters.offset !== undefined) {
+    paginationSql += ' OFFSET ?';
+    pageBinds.push(filters.offset);
+  }
+  const [{ results }, totalRow] = await Promise.all([
+    db
+      .prepare(`SELECT * FROM messages ${where} ORDER BY created_at DESC, id DESC ${paginationSql}`)
+      .bind(...pageBinds)
+      .all<MessageRow>(),
+    db
+      .prepare(`SELECT COUNT(*) AS total FROM messages ${filterWhere}`)
+      .bind(...filterBinds)
+      .first<{ total: number }>(),
+  ]);
   const rows = results ?? [];
   return {
     items: rows.slice(0, filters.limit).map(mapMessageRow),
     hasMore: rows.length > filters.limit,
+    total: totalRow?.total ?? 0,
   };
 }
 

@@ -13,8 +13,6 @@ export interface AppDependencies {
   now?: () => number;
   generateId?: () => string;
   sleep?: (ms: number) => Promise<void>;
-  /** Injectable fetch for Firefly III HTTP calls in tests. */
-  fetch?: typeof fetch;
 }
 
 function defaultSleep(ms: number): Promise<void> {
@@ -44,6 +42,5 @@ export function resolveProcessorDeps(env: AppEnv, deps: AppDependencies): Proces
     now: deps.now ?? Date.now,
     generateId: deps.generateId ?? (() => crypto.randomUUID()),
     sleep: deps.sleep ?? defaultSleep,
-    fetch: deps.fetch,
   };
 }

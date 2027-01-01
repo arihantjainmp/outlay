@@ -12,6 +12,7 @@ import {
   makeEnv,
   noSleep,
   resetDatabase,
+  TEST_SESSION_TOKEN,
   TRANSACTION_SMS,
 } from './helpers';
 import type {
@@ -590,6 +591,8 @@ describe('Phase 1 API', () => {
     const page1 = await api<ListEnvelope<MessageDto>>(app, env, 'GET', '/v1/messages?limit=2');
     expect(page1.json.data).toHaveLength(2);
     expect(page1.json.pagination.nextCursor).toBeTruthy();
+    expect(page1.json.pagination.total).toBe(3);
+    expect(page1.json.pagination.limit).toBe(2);
     const page2 = await api<ListEnvelope<MessageDto>>(
       app,
       env,
@@ -598,8 +601,38 @@ describe('Phase 1 API', () => {
     );
     expect(page2.json.data).toHaveLength(1);
     expect(page2.json.pagination.nextCursor).toBeNull();
+    expect(page2.json.pagination.total).toBe(3);
     const messageIds = new Set([...page1.json.data, ...page2.json.data].map((message) => message.id));
     expect(messageIds.size).toBe(3);
+
+    const numbered1 = await api<ListEnvelope<MessageDto>>(app, env, 'GET', '/v1/messages?limit=2&page=1');
+    expect(numbered1.json.pagination).toMatchObject({
+      page: 1,
+      total: 3,
+      limit: 2,
+      totalPages: 2,
+      hasNext: true,
+      hasPrevious: false,
+    });
+    const numbered2 = await api<ListEnvelope<MessageDto>>(app, env, 'GET', '/v1/messages?limit=2&page=2');
+    expect(numbered2.json.data).toHaveLength(1);
+    expect(numbered2.json.pagination).toMatchObject({
+      page: 2,
+      totalPages: 2,
+      hasNext: false,
+      hasPrevious: true,
+    });
+    expect(numbered2.json.pagination.nextCursor).toBeNull();
+    const numberedBeyond = await api<ListEnvelope<MessageDto>>(app, env, 'GET', '/v1/messages?limit=2&page=3');
+    expect(numberedBeyond.json.data).toEqual([]);
+    expect(numberedBeyond.json.pagination).toMatchObject({ page: 3, totalPages: 2, hasNext: false, hasPrevious: true });
+    const mixedPagination = await api<Envelope<MessageDto>>(
+      app,
+      env,
+      'GET',
+      '/v1/messages?page=1&cursor=abc',
+    );
+    expect(mixedPagination.res.status).toBe(400);
 
     const txPage1 = await api<ListEnvelope<TransactionDto>>(app, env, 'GET', '/v1/transactions?limit=2');
     expect(txPage1.json.data).toHaveLength(2);
@@ -615,6 +648,59 @@ describe('Phase 1 API', () => {
     expect([...txPage1.json.data, ...txPage2.json.data].map((tx) => tx.amountMinor)).toEqual([
       3000, 2000, 1000,
     ]);
+    const txNumbered = await api<ListEnvelope<TransactionDto>>(
+      app,
+      env,
+      'GET',
+      '/v1/transactions?limit=2&page=2',
+    );
+    expect(txNumbered.json.data).toHaveLength(1);
+    expect(txNumbered.json.pagination).toMatchObject({
+      page: 2,
+      total: 3,
+      limit: 2,
+      totalPages: 2,
+      hasNext: false,
+      hasPrevious: true,
+    });
+    const txMixedPagination = await api<Envelope<TransactionDto>>(
+      app,
+      env,
+      'GET',
+      '/v1/transactions?page=1&cursor=abc',
+    );
+    expect(txMixedPagination.res.status).toBe(400);
+
+    for (const [sender, body, timestamp] of [
+      ['HDFCBK', 'Your OTP is 111111 for card purchase', '2026-12-10T10:00:00Z'],
+      ['HDFCBK', 'Your OTP is 222222 for login', '2026-12-20T10:00:00Z'],
+      ['ICICIB', 'Your OTP is 333333 for login', '2026-12-15T10:00:00Z'],
+    ] as const) {
+      const res = await api(app, env, 'POST', '/v1/messages?sync=true', {
+        body: { sender, body, timestamp },
+      });
+      expect(res.res.status).toBe(201);
+    }
+    const bySender = await api<ListEnvelope<MessageDto>>(app, env, 'GET', '/v1/messages?sender=hdfcbk');
+    expect(bySender.json.data.map((message) => message.sender)).toEqual(['HDFCBK', 'HDFCBK']);
+    expect(bySender.json.pagination.total).toBe(2);
+    const bySearch = await api<ListEnvelope<MessageDto>>(app, env, 'GET', '/v1/messages?q=login');
+    expect(bySearch.json.pagination.total).toBe(2);
+    const byDate = await api<ListEnvelope<MessageDto>>(
+      app,
+      env,
+      'GET',
+      '/v1/messages?from=2026-12-14&to=2026-12-16',
+    );
+    expect(byDate.json.data.map((message) => message.sender)).toEqual(['ICICIB']);
+    expect(byDate.json.pagination.total).toBe(1);
+    const badMessageRange = await api<Envelope<MessageDto>>(
+      app,
+      env,
+      'GET',
+      '/v1/messages?from=2026-12-20&to=2026-12-10',
+    );
+    expect(badMessageRange.res.status).toBe(400);
 
     const inRange = await api<ListEnvelope<TransactionDto>>(
       app,
@@ -637,8 +723,6 @@ describe('Phase 1 API', () => {
       '/v1/transactions?currency=usd&type=expense&status=accepted',
     );
     expect(filtered.json.data).toHaveLength(3);
-    const noMatch = await api<ListEnvelope<TransactionDto>>(app, env, 'GET', '/v1/transactions?type=income');
-    expect(noMatch.json.data).toEqual([]);
     const badRange = await api<Envelope<never>>(
       app,
       env,
@@ -654,21 +738,24 @@ describe('Phase 1 API', () => {
     const app = createApp({ ai, now: makeClock(), sleep: noSleep });
     const env = makeEnv({ API_KEY: 'top-secret-key' });
 
-    const missing = await api<Envelope<never>>(app, env, 'GET', '/v1/messages');
+    const missing = await api<Envelope<never>>(app, env, 'GET', '/v1/messages', { auth: false });
     expect(missing.res.status).toBe(401);
     expect(missing.json.error?.code).toBe('unauthorized');
 
     const wrong = await api<Envelope<never>>(app, env, 'GET', '/v1/messages', {
+      auth: false,
       headers: { authorization: 'Bearer wrong-key' },
     });
     expect(wrong.res.status).toBe(401);
 
     const bearer = await api<ListEnvelope<MessageDto>>(app, env, 'GET', '/v1/messages', {
+      auth: false,
       headers: { authorization: 'Bearer top-secret-key' },
     });
     expect(bearer.res.status).toBe(200);
 
     const headerKey = await api<ListEnvelope<MessageDto>>(app, env, 'GET', '/v1/messages', {
+      auth: false,
       headers: { 'x-api-key': 'top-secret-key' },
     });
     expect(headerKey.res.status).toBe(200);
@@ -710,7 +797,11 @@ describe('Phase 1 API', () => {
 
     const badJsonRes = await app.request(
       'https://api.test/v1/messages',
-      { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{not json' },
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${TEST_SESSION_TOKEN}` },
+        body: '{not json',
+      },
       env,
     );
     expect(badJsonRes.status).toBe(400);

@@ -1,4 +1,3 @@
-import type { FireflyCategoryRecord } from '../domain/firefly';
 import { detectOtp } from '../domain/otp-guard';
 import type {
   ClassificationResult,
@@ -11,7 +10,7 @@ import type {
 import { validateExtraction, type ValidationResult } from '../domain/validation';
 import type { PipelineConfig } from './config';
 import { StageError, type StageContext } from './stage-runner';
-import { runClassificationStage } from './stages/classification';
+import { runClassificationStage, type ClassificationCategory } from './stages/classification';
 import { runDecisionStage } from './stages/decision';
 import { runExtractionStage } from './stages/extraction';
 
@@ -25,8 +24,8 @@ export interface PipelineResult {
 }
 
 export interface PipelineOptions {
-  /** Synced Firefly III categories; when present, classification chooses one. */
-  categories?: FireflyCategoryRecord[];
+  /** User categories; when present, classification chooses one. */
+  categories?: ClassificationCategory[];
 }
 
 /** Thrown when any stage fails after its retries; carries completed stage traces. */

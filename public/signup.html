@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Create account · Outlay</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body class="auth-page" data-auth-page="signup">
+  <header class="auth-header">
+    <a class="brand auth-brand" href="/">
+      <span class="brand-mark" aria-hidden="true">O</span>
+      <span>
+        <strong>Outlay</strong>
+        <span class="auth-brand-sub">Spend with intent</span>
+      </span>
+    </a>
+    <a class="btn btn-sm btn-ghost" href="/login">Sign in</a>
+  </header>
+
+  <main class="auth-main">
+    <section class="auth-card" aria-labelledby="auth-heading">
+      <p class="eyebrow">Get started</p>
+      <h1 id="auth-heading">Create account</h1>
+      <p class="muted auth-lead">Starts with default categories and an INR base currency. You can change both later.</p>
+
+      <div id="auth-error" class="form-error" role="alert" hidden></div>
+
+      <form id="auth-form" class="auth-form" novalidate>
+        <label class="field">
+          <span>Display name <em>optional</em></span>
+          <input id="auth-name" name="displayName" type="text" maxlength="120" autocomplete="name" placeholder="Alex">
+        </label>
+        <label class="field">
+          <span>Email</span>
+          <input id="auth-email" name="email" type="email" required maxlength="254" autocomplete="email" placeholder="you@example.com" autofocus>
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <input id="auth-password" name="password" type="password" required minlength="8" maxlength="200" autocomplete="new-password" placeholder="At least 8 characters">
+        </label>
+        <label class="field">
+          <span>Confirm password</span>
+          <input id="auth-confirm-password" name="confirmPassword" type="password" required minlength="8" maxlength="200" autocomplete="new-password" placeholder="Repeat your password">
+        </label>
+        <label class="field">
+          <span>Base currency <em>optional</em></span>
+          <input id="auth-currency" name="baseCurrency" type="text" value="INR" maxlength="3" pattern="[A-Za-z]{3}" autocomplete="off" autocapitalize="characters" placeholder="INR">
+        </label>
+        <button id="auth-submit" class="btn btn-primary auth-submit" type="submit">Create account</button>
+      </form>
+
+      <p class="auth-alt muted">Already have an account? <a href="/login">Sign in</a></p>
+    </section>
+  </main>
+
+  <footer class="auth-foot muted">API-first on Cloudflare · Worker · D1 · Workers AI</footer>
+  <script src="/auth.js" defer></script>
+</body>
+</html>

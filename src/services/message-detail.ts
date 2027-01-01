@@ -4,8 +4,8 @@ import { findTransactionByMessageId } from '../db/transactions';
 import { serializeMessage, serializeRun, serializeTransaction } from '../http/serializers';
 
 /** Message with its current transaction projection and latest pipeline run. */
-export async function getMessageDetail(db: D1Database, messageId: string) {
-  const message = await findMessageById(db, messageId);
+export async function getMessageDetail(db: D1Database, messageId: string, userId?: string) {
+  const message = await findMessageById(db, messageId, userId);
   if (!message) return null;
   const [transaction, latestRun] = await Promise.all([
     findTransactionByMessageId(db, messageId),

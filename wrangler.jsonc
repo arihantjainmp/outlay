@@ -1,15 +1,18 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "cf-expense",
+  "name": "outlay",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
   "observability": {
     "enabled": true
   },
+  "triggers": {
+    "crons": ["0 6 * * *"]
+  },
   "assets": {
     "directory": "./public",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/v1/*", "/healthz"]
+    "run_worker_first": ["/v1/*", "/healthz", "/openapi.json"]
   },
   "ai": {
     "binding": "AI"
@@ -17,14 +20,14 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "cf-expense-db",
-      // Replace with the id printed by `wrangler d1 create cf-expense-db` before deploying.
+      "database_name": "outlay-db",
+      // Replace with the id printed by `wrangler d1 create outlay-db` before deploying.
       "database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "migrations"
     }
   ],
   "vars": {
-    "DEFAULT_CURRENCY": "USD",
+    "DEFAULT_CURRENCY": "INR",
     "AI_MODEL_DECISION": "@cf/cloudflare/clef-2",
     "AI_MODEL_CLASSIFICATION": "@cf/cloudflare/clef-2",
     "AI_MODEL_EXTRACTION": "@cf/cloudflare/clairic"

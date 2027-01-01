@@ -9,7 +9,7 @@ import {
 } from '../db/messages';
 import { listRunsForMessage } from '../db/pipeline-runs';
 import { resolveProcessorDeps, type AppDependencies } from '../deps';
-import { parseTimestampInput } from '../domain/dates';
+import { parseFilterTime, parseTimestampInput } from '../domain/dates';
 import { sha256Hex } from '../domain/hash';
 import { MESSAGE_OUTCOMES, MESSAGE_STATUSES, type MessageRecord } from '../domain/types';
 import { ApiError } from '../http/errors';
@@ -52,7 +52,24 @@ const submitMessageSchema = z.strictObject({
 const listMessagesQuerySchema = z.strictObject({
   status: z.enum(MESSAGE_STATUSES).optional(),
   outcome: z.enum(MESSAGE_OUTCOMES).optional(),
+  sender: z.string().trim().min(1).max(200).optional(),
+  q: z.string().trim().min(1).max(200).optional(),
+  from: z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .refine((value) => parseFilterTime(value, false) !== null, 'from must be an ISO 8601 date or datetime')
+    .optional(),
+  to: z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .refine((value) => parseFilterTime(value, true) !== null, 'to must be an ISO 8601 date or datetime')
+    .optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
+  page: z.coerce.number().int().min(1).optional(),
   cursor: z.string().min(1).max(512).optional(),
 });
 
@@ -81,7 +98,7 @@ async function respondDuplicate(
   c.header('Location', `/v1/messages/${existing.id}`);
   return c.json(
     {
-      data: await getMessageDetail(c.env.DB, existing.id),
+      data: await getMessageDetail(c.env.DB, existing.id, existing.userId),
       meta: {
         duplicate: true,
         matchedBy: existing.contentHash === contentHash ? 'content' : 'idempotency_key',
@@ -104,6 +121,7 @@ export function createMessageRoutes(deps: AppDependencies): Hono<AppContext> {
   routes.post('/', async (c) => {
     const input = validateInput(submitMessageSchema, await readJsonBody(c));
     const db = c.env.DB;
+    const userId = c.get('userId');
     const now = deps.now ? deps.now() : Date.now();
     const id = deps.generateId ? deps.generateId() : crypto.randomUUID();
     const receivedAt = parseTimestampInput(input.timestamp);
@@ -114,7 +132,7 @@ export function createMessageRoutes(deps: AppDependencies): Hono<AppContext> {
     const contentHash = await sha256Hex(`${input.sender}\n${receivedAt}\n${input.body}`);
     const idempotencyKey = input.idempotencyKey ?? null;
 
-    const existing = await findDuplicateMessage(db, contentHash, idempotencyKey);
+    const existing = await findDuplicateMessage(db, userId, contentHash, idempotencyKey);
     if (existing) return respondDuplicate(c, existing, contentHash);
 
     const metadata = input.metadata ?? null;
@@ -124,6 +142,7 @@ export function createMessageRoutes(deps: AppDependencies): Hono<AppContext> {
     try {
       await insertMessage(db, {
         id,
+        userId,
         sender: input.sender,
         body: input.body,
         receivedAt,
@@ -135,7 +154,7 @@ export function createMessageRoutes(deps: AppDependencies): Hono<AppContext> {
       });
     } catch (err) {
       // Unique constraint race: another request stored the same message first.
-      const raced = await findDuplicateMessage(db, contentHash, idempotencyKey);
+      const raced = await findDuplicateMessage(db, userId, contentHash, idempotencyKey);
       if (raced) return respondDuplicate(c, raced, contentHash);
       throw err;
     }
@@ -145,29 +164,57 @@ export function createMessageRoutes(deps: AppDependencies): Hono<AppContext> {
 
     if (isSyncRequest(c)) {
       await processMessage(c.env, id, processorDeps);
-      return c.json({ data: await getMessageDetail(db, id) }, 201);
+      return c.json({ data: await getMessageDetail(db, id, userId) }, 201);
     }
 
-    const detail = await getMessageDetail(db, id);
+    const detail = await getMessageDetail(db, id, userId);
     c.executionCtx.waitUntil(processMessage(c.env, id, processorDeps).catch(logBackgroundError(id)));
     return c.json({ data: detail, meta: { queued: true } }, 202);
   });
 
-  /** GET /v1/messages — newest first, keyset paginated. */
+  /** GET /v1/messages — newest first, keyset paginated, with filters. */
   routes.get('/', async (c) => {
     const query = parseQuery(c, listMessagesQuerySchema);
+    const fromMs = query.from === undefined ? undefined : (parseFilterTime(query.from, false) ?? undefined);
+    const toMs = query.to === undefined ? undefined : (parseFilterTime(query.to, true) ?? undefined);
+    if (fromMs !== undefined && toMs !== undefined && fromMs > toMs) {
+      throw new ApiError(400, 'validation_error', 'from must not be later than to');
+    }
+    if (query.page !== undefined && query.cursor !== undefined) {
+      throw new ApiError(400, 'validation_error', 'page and cursor cannot be combined');
+    }
     const cursor = decodeCursor(query.cursor);
-    const { items, hasMore } = await listMessages(c.env.DB, {
+    const limit = query.limit ?? 20;
+    const offset = query.page === undefined ? undefined : (query.page - 1) * limit;
+    const { items, hasMore, total } = await listMessages(c.env.DB, {
+      userId: c.get('userId'),
       status: query.status,
       outcome: query.outcome,
-      limit: query.limit ?? 20,
+      sender: query.sender,
+      q: query.q,
+      fromMs,
+      toMs,
+      limit,
       cursor,
+      offset,
     });
     const last = items[items.length - 1];
+    const totalPages = Math.ceil(total / limit);
+    const hasNextPage = query.page !== undefined ? query.page < totalPages : hasMore;
     return c.json({
       data: items.map(serializeMessage),
       pagination: {
-        nextCursor: hasMore && last ? encodeCursor({ createdAt: last.createdAt, id: last.id }) : null,
+        nextCursor: hasNextPage && last ? encodeCursor({ createdAt: last.createdAt, id: last.id }) : null,
+        total,
+        limit,
+        ...(query.page !== undefined
+          ? {
+              page: query.page,
+              totalPages,
+              hasNext: query.page < totalPages,
+              hasPrevious: query.page > 1,
+            }
+          : {}),
       },
     });
   });
@@ -175,7 +222,7 @@ export function createMessageRoutes(deps: AppDependencies): Hono<AppContext> {
   /** GET /v1/messages/:id — message with current transaction and latest run. */
   routes.get('/:id', async (c) => {
     const id = c.req.param('id');
-    const detail = await getMessageDetail(c.env.DB, id);
+    const detail = await getMessageDetail(c.env.DB, id, c.get('userId'));
     if (!detail) throw new ApiError(404, 'message_not_found', `Message ${id} was not found`);
     return c.json({ data: detail });
   });
@@ -183,7 +230,7 @@ export function createMessageRoutes(deps: AppDependencies): Hono<AppContext> {
   /** GET /v1/messages/:id/runs — processing attempts, newest first. */
   routes.get('/:id/runs', async (c) => {
     const id = c.req.param('id');
-    const message = await findMessageById(c.env.DB, id);
+    const message = await findMessageById(c.env.DB, id, c.get('userId'));
     if (!message) throw new ApiError(404, 'message_not_found', `Message ${id} was not found`);
     const runs = await listRunsForMessage(c.env.DB, id);
     return c.json({ data: runs.map(serializeRun) });
@@ -197,7 +244,8 @@ export function createMessageRoutes(deps: AppDependencies): Hono<AppContext> {
   routes.post('/:id/reprocess', async (c) => {
     const id = c.req.param('id');
     const db = c.env.DB;
-    const message = await findMessageById(db, id);
+    const userId = c.get('userId');
+    const message = await findMessageById(db, id, userId);
     if (!message) throw new ApiError(404, 'message_not_found', `Message ${id} was not found`);
 
     const processorDeps = resolveProcessorDeps(c.env, deps);
@@ -208,13 +256,13 @@ export function createMessageRoutes(deps: AppDependencies): Hono<AppContext> {
 
     if (isSyncRequest(c)) {
       await runClaimedMessage(c.env, id, processorDeps);
-      return c.json({ data: await getMessageDetail(db, id) });
+      return c.json({ data: await getMessageDetail(db, id, userId) });
     }
 
     c.executionCtx.waitUntil(
       runClaimedMessage(c.env, id, processorDeps).catch(logBackgroundError(id)),
     );
-    return c.json({ data: await getMessageDetail(db, id), meta: { queued: true } }, 202);
+    return c.json({ data: await getMessageDetail(db, id, userId), meta: { queued: true } }, 202);
   });
 
   return routes;

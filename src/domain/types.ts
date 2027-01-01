@@ -1,6 +1,5 @@
 export const TRANSACTION_TYPES = [
   'expense',
-  'income',
   'refund',
   'transfer',
   'fee',
@@ -26,6 +25,7 @@ export type StageName = (typeof STAGE_NAMES)[number];
 
 export interface MessageRecord {
   id: string;
+  userId: string;
   sender: string;
   body: string;
   /** Epoch milliseconds. */
@@ -43,9 +43,16 @@ export interface MessageRecord {
   processedAt: number | null;
 }
 
+export const TRANSACTION_SOURCES = ['sms', 'manual', 'recurring'] as const;
+export type TransactionSource = (typeof TRANSACTION_SOURCES)[number];
+
 export interface TransactionRecord {
   id: string;
-  messageId: string;
+  userId: string;
+  /** Null for manual/recurring transactions that did not come from an SMS. */
+  messageId: string | null;
+  source: TransactionSource;
+  recurringId: string | null;
   type: TransactionType;
   status: ValidationStatus;
   /** Signed minor units (cents for USD). Null only for rejected extractions without a parseable amount. */
@@ -60,6 +67,8 @@ export interface TransactionRecord {
   category: string | null;
   reference: string | null;
   balanceMinor: number | null;
+  notes: string | null;
+  tags: string[];
   /** Overall confidence in [0, 1]. */
   confidence: number;
   validationFlags: string[];
@@ -110,11 +119,11 @@ export interface ClassificationResult {
   /** Option probabilities returned by a System One decision model, when present. */
   probabilities?: Record<string, number>;
   /**
-   * Selected Firefly III category slug when synced categories were available
-   * for classification; null means the model chose "uncategorized".
+   * Selected built-in category slug when categories were available for
+   * classification; null means the model chose "uncategorized".
    */
   category?: string | null;
-  /** Display name of the selected Firefly III category, when present. */
+  /** Display name of the selected built-in category, when present. */
   categoryName?: string | null;
   categoryConfidence?: number;
   categoryProbabilities?: Record<string, number>;

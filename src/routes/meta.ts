@@ -1,0 +1,58 @@
+import { Hono } from 'hono';
+import type { AppDependencies } from '../deps';
+import type { AppContext } from '../http/types';
+
+export function createMetaRoutes(_deps: AppDependencies = {}): Hono<AppContext> {
+  const routes = new Hono<AppContext>();
+
+  /** GET /v1/meta — API discovery, capabilities, and authenticated caller summary. */
+  routes.get('/', (c) => {
+    const user = c.get('user');
+    const env = c.env;
+    return c.json({
+      data: {
+        service: 'outlay',
+        apiVersion: 'v1',
+        openapiUrl: '/openapi.json',
+        baseUrl: new URL(c.req.url).origin,
+        auth: {
+          schemes: ['bearer', 'session-cookie', 'x-api-key'],
+          bearerTypes: ['session', 'api-token'],
+        },
+        user: {
+          id: user.id,
+          baseCurrency: user.baseCurrency,
+        },
+        capabilities: {
+          auth: true,
+          categories: true,
+          transactions: true,
+          budgets: true,
+          budgetOverrides: true,
+          recurring: true,
+          fxRates: true,
+          reports: true,
+          overview: true,
+          smsPipeline: true,
+          transactionIdempotency: true,
+          messageIdempotency: true,
+          search: true,
+        },
+        ai: {
+          decisionModel: env.AI_MODEL_DECISION?.trim() || '@cf/cloudflare/clef-2',
+          classificationModel: env.AI_MODEL_CLASSIFICATION?.trim() || '@cf/cloudflare/clef-2',
+          extractionModel: env.AI_MODEL_EXTRACTION?.trim() || '@cf/cloudflare/clairic',
+        },
+        limits: {
+          maxPageSize: 100,
+          maxBodyBytes: 65536,
+          maxMessageMetadataBytes: 8192,
+          maxIdempotencyKeyLength: 200,
+          trendMonthsMax: 24,
+        },
+      },
+    });
+  });
+
+  return routes;
+}

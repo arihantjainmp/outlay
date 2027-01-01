@@ -1,4 +1,3 @@
-import type { FireflyInstanceRecord, FireflyCategoryRecord, FireflySyncRecord } from '../domain/firefly';
 import { formatMinor } from '../domain/money';
 import type { MessageRecord, PipelineRunRecord, TransactionRecord } from '../domain/types';
 
@@ -30,6 +29,8 @@ export function serializeTransaction(transaction: TransactionRecord) {
   return {
     id: transaction.id,
     messageId: transaction.messageId,
+    source: transaction.source,
+    recurringId: transaction.recurringId,
     type: transaction.type,
     status: transaction.status,
     amountMinor: transaction.amountMinor,
@@ -45,6 +46,8 @@ export function serializeTransaction(transaction: TransactionRecord) {
     balanceMinor: transaction.balanceMinor,
     balance:
       transaction.balanceMinor === null ? null : formatMinor(transaction.balanceMinor, transaction.currency),
+    notes: transaction.notes,
+    tags: transaction.tags,
     confidence: transaction.confidence,
     validationFlags: transaction.validationFlags,
     details: transaction.details,
@@ -53,46 +56,6 @@ export function serializeTransaction(transaction: TransactionRecord) {
   };
 }
 
-export function serializeFireflyInstance(instance: FireflyInstanceRecord, categoryCount?: number) {
-  return {
-    id: instance.id,
-    name: instance.name,
-    baseUrl: instance.baseUrl,
-    sourceAccount: instance.sourceAccount,
-    isActive: instance.isActive,
-    hasToken: true,
-    lastConnectedAt: iso(instance.lastConnectedAt),
-    lastError: instance.lastError,
-    ...(categoryCount === undefined ? {} : { categoryCount }),
-    createdAt: iso(instance.createdAt),
-    updatedAt: iso(instance.updatedAt),
-  };
-}
-
-export function serializeFireflyCategory(category: FireflyCategoryRecord) {
-  return {
-    id: category.fireflyCategoryId,
-    name: category.name,
-    slug: category.slug,
-    updatedAt: iso(category.updatedAt),
-  };
-}
-
-export function serializeFireflySync(sync: FireflySyncRecord) {
-  return {
-    transactionId: sync.transactionId,
-    instanceId: sync.instanceId,
-    status: sync.status,
-    fireflyTransactionId: sync.fireflyTransactionId,
-    fireflyJournalId: sync.fireflyJournalId,
-    payload: sync.payload,
-    error: sync.error,
-    attempts: sync.attempts,
-    syncedAt: iso(sync.syncedAt),
-    createdAt: iso(sync.createdAt),
-    updatedAt: iso(sync.updatedAt),
-  };
-}
 
 export function serializeRun(run: PipelineRunRecord) {
   return {
