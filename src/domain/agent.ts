@@ -50,6 +50,7 @@ export function fullScopePrincipal(interfaceName: Exclude<AuthInterface, 'api-to
 export function requiredScopeForRequest(method: string, path: string): TokenScope {
   const upper = method.toUpperCase();
   if (
+    path.startsWith('/v1/admin') ||
     path.startsWith('/v1/auth/tokens') ||
     (path === '/v1/auth/me' && upper !== 'GET' && upper !== 'HEAD' && upper !== 'OPTIONS')
   ) {

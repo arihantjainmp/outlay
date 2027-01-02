@@ -108,6 +108,9 @@ export async function authenticateRequest(
     const expected = c.env.API_KEY?.trim();
     if (expected && (await apiKeysMatch(token, expected))) {
       const legacy = await ensureLegacyUser(c.env.DB, now);
+      if (legacy.disabledAt !== null) {
+        throw new ApiError(403, 'account_disabled', 'This account has been disabled');
+      }
       return { user: legacy, auth: fullScopePrincipal('legacy-api-key') };
     }
   }

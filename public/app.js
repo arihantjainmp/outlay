@@ -46,6 +46,13 @@ const state = {
   fxRates: { items: [], page: 1, totalPages: 1, total: null, limit: 25, loading: false, requestId: 0 },
   agentActivity: { items: [], page: 1, totalPages: 1, total: null, limit: 25, loading: false, requestId: 0 },
   agents: { items: [], page: 1, totalPages: 1, total: null, limit: 25, loading: false, requestId: 0, meta: null },
+  admin: {
+    overview: null,
+    settings: null,
+    users: { items: [], page: 1, totalPages: 1, total: null, limit: 25, loading: false },
+    invites: { items: [], page: 1, totalPages: 1, total: null, limit: 25, loading: false },
+    audit: { items: [], page: 1, totalPages: 1, total: null, limit: 25, loading: false },
+  },
 };
 const NAV_GROUPS_KEY = 'outlay.navGroups';
 const PAGE_TITLES = {
@@ -57,6 +64,7 @@ const PAGE_TITLES = {
   reports: 'Reports',
   recurring: 'Recurring',
   agents: 'Agents',
+  admin: 'Admin',
   settings: 'Settings',
   help: 'Help',
 };
@@ -71,6 +79,7 @@ const COMMAND_PAGES = [
   { tab: 'messages', label: 'Messages', description: 'SMS pipeline and processing history', keywords: 'sms otp ingestion' },
   { tab: 'recurring', label: 'Recurring', description: 'Scheduled transactions and templates', keywords: 'subscriptions bills' },
   { tab: 'agents', label: 'Agents', description: 'Connect and test AI agents over MCP', keywords: 'mcp ai oauth agent tokens' },
+  { tab: 'admin', label: 'Admin', description: 'Manage accounts, invites, and signup access', keywords: 'super admin users invite signup', adminOnly: true },
   { tab: 'settings', label: 'Settings', description: 'Profile, base currency, and FX rates', keywords: 'account currency fx' },
   { tab: 'help', label: 'Help', description: 'REST API quickstart and iPhone Shortcut setup', keywords: 'docs api shortcut iphone rest help' },
 ];
@@ -132,8 +141,9 @@ const commandPalette = {
  let editingBudgetId = null;
 let messagesFilterTimer = null;
 let reportsRequestId = 0;
-let reportPickerYear = null;
-let reportAvailableMonths = new Set();
+ let reportPickerYear = null;
+ let reportAvailableMonths = new Set();
+ let lastInviteUrl = '';
 
 const polling = {
   activeMessageId: null,
@@ -1364,6 +1374,7 @@ function buildCommandItems() {
   const items = [];
 
   for (const page of COMMAND_PAGES) {
+    if (page.adminOnly && state.user?.role !== 'super_admin') continue;
     if (!commandMatches(page, terms)) continue;
     items.push({
       id: `page-${page.tab}`,
@@ -1585,7 +1596,11 @@ function tabFromHash() {
 }
 
 function showTab(tab, { reload = true } = {}) {
-  const target = TABS.has(tab) ? tab : 'overview';
+  let target = TABS.has(tab) ? tab : 'overview';
+  if (target === 'admin' && state.user?.role !== 'super_admin') {
+    toast('Super admin access required', 'error');
+    target = 'overview';
+  }
   state.tab = target;
   const hash = `#/${target}`;
   if (location.hash !== hash) history.replaceState(null, '', hash);
@@ -1616,6 +1631,7 @@ function showTab(tab, { reload = true } = {}) {
     else if (target === 'reports') loadReports();
     else if (target === 'recurring') loadRecurring();
     else if (target === 'agents') loadAgents();
+    else if (target === 'admin') loadAdmin();
     else if (target === 'settings') loadSettings();
     else if (target === 'help') loadHelp();
   }
@@ -2014,6 +2030,8 @@ function renderAccountButton() {
   const button = $('account-btn');
   if (!button) return;
   button.textContent = state.user ? state.user.displayName || state.user.email : 'Sign in';
+  const adminLink = $('nav-admin');
+  if (adminLink) adminLink.hidden = state.user?.role !== 'super_admin';
 }
 
 function redirectToLogin({ expired = false } = {}) {
@@ -3824,6 +3842,440 @@ function renderAgentActivity() {
 }
 
 // ---------------------------------------------------------------------------
+// Admin
+// ---------------------------------------------------------------------------
+
+function adminInviteTone(status) {
+  if (status === 'active') return 'success';
+  if (status === 'expired') return 'warning';
+  if (status === 'revoked') return 'danger';
+  return 'neutral';
+}
+
+function renderAdminSummary() {
+  const overview = state.admin.overview;
+  const host = $('admin-summary');
+  if (!host) return;
+  if (!overview) {
+    host.replaceChildren();
+    return;
+  }
+  host.replaceChildren(
+    ...summaryCards([
+      ['Accounts', String(overview.totalUsers), `${overview.activeUsers} active · ${overview.disabledUsers} disabled`],
+      ['Super admins', String(overview.superAdmins), 'Accounts that can manage users and invites'],
+      ['Active invites', String(overview.activeInvites), 'Usable signup links'],
+      ['Signup mode', overview.signupMode === 'invite' ? 'Invite only' : 'Open', 'Changed below'],
+    ]),
+  );
+}
+
+function renderAdminUsers() {
+  const collection = state.admin.users;
+  const tbody = $('admin-users-body');
+  setListCount('admin-users-count', collection, collection.items.length);
+  $('admin-users-meta').textContent =
+    collection.total !== null ? `${collection.total} account${collection.total === 1 ? '' : 's'}` : '';
+  renderPager('admin-users-pager', collection, (page) => loadAdmin({ usersPage: page }), (limit) => loadAdmin({ usersLimit: limit }));
+  if (collection.loading) {
+    tbody.replaceChildren(loadingRow(7, 'Loading accounts…'));
+    return;
+  }
+  if (collection.items.length === 0) {
+    tbody.replaceChildren(emptyRow(7, 'No accounts match these filters', 'Adjust or clear the filters above.'));
+    return;
+  }
+  tbody.replaceChildren(
+    ...collection.items.map((user) => {
+      const isSelf = user.id === state.user?.id;
+      const disabled = user.status === 'disabled';
+      const roleLabel = user.role === 'super_admin' ? 'Super admin' : 'User';
+      return h(
+        'tr',
+        {},
+        h(
+          'td',
+          {},
+          h('div', { class: 'cell-main' }, user.email),
+          h('div', { class: 'cell-sub' }, `${user.displayName ?? 'No display name'} · ${shortId(user.id)}`),
+        ),
+        h(
+          'td',
+          {},
+          pill(roleLabel, user.role === 'super_admin' ? 'info' : 'neutral'),
+          isSelf ? h('div', { class: 'cell-sub' }, 'You') : null,
+        ),
+        h('td', {}, pill(disabled ? 'disabled' : 'active', disabled ? 'danger' : 'success')),
+        h(
+          'td',
+          {},
+          h('div', { class: 'cell-sub' }, `${user.counts.messages} messages · ${user.counts.transactions} transactions`),
+          h('div', { class: 'cell-sub' }, `${user.counts.activeTokens} active tokens`),
+        ),
+        h('td', { class: 'nowrap muted small' }, user.lastSeenAt ? formatShort(user.lastSeenAt) : 'Never'),
+        h('td', { class: 'nowrap muted small' }, formatShort(user.createdAt)),
+        h(
+          'td',
+          {},
+          h(
+            'div',
+            { class: 'pill-row' },
+            h(
+              'button',
+              {
+                class: `btn btn-sm${disabled ? '' : ' btn-danger'}`,
+                type: 'button',
+                disabled: isSelf || null,
+                title: isSelf ? 'You cannot disable your own account' : null,
+                on: { click: () => toggleAdminUserDisabled(user) },
+              },
+              disabled ? 'Enable' : 'Disable',
+            ),
+            h(
+              'button',
+              {
+                class: 'btn btn-sm',
+                type: 'button',
+                disabled: isSelf || null,
+                title: isSelf ? 'You cannot change your own role' : null,
+                on: { click: () => toggleAdminUserRole(user) },
+              },
+              user.role === 'super_admin' ? 'Demote' : 'Promote',
+            ),
+          ),
+        ),
+      );
+    }),
+  );
+}
+
+function renderAdminInvites() {
+  const collection = state.admin.invites;
+  const tbody = $('admin-invites-body');
+  setListCount('admin-invites-count', collection, collection.items.length);
+  $('admin-invites-meta').textContent =
+    collection.total !== null ? `${collection.total} invite${collection.total === 1 ? '' : 's'}` : '';
+  renderPager(
+    'admin-invites-pager',
+    collection,
+    (page) => loadAdmin({ invitesPage: page }),
+    (limit) => loadAdmin({ invitesLimit: limit }),
+  );
+  if (collection.loading) {
+    tbody.replaceChildren(loadingRow(6, 'Loading invites…'));
+    return;
+  }
+  if (collection.items.length === 0) {
+    tbody.replaceChildren(emptyRow(6, 'No invite links yet', 'Create an invite link to onboard someone with controlled access.'));
+    return;
+  }
+  tbody.replaceChildren(
+    ...collection.items.map((invite) =>
+      h(
+        'tr',
+        {},
+        h(
+          'td',
+          {},
+          h('div', { class: 'cell-main' }, invite.label || 'Invite link'),
+          h('div', { class: 'cell-sub mono' }, `${invite.tokenPrefix}…`),
+        ),
+        h('td', {}, invite.email ?? h('span', { class: 'muted' }, 'Any email')),
+        h('td', {}, pill(humanize(invite.status), adminInviteTone(invite.status))),
+        h('td', { class: 'num nowrap' }, `${invite.uses} / ${invite.maxUses}`),
+        h('td', { class: 'nowrap muted small' }, formatShort(invite.expiresAt)),
+        h(
+          'td',
+          {},
+          invite.status === 'active'
+            ? h(
+                'button',
+                {
+                  class: 'btn btn-sm btn-danger',
+                  type: 'button',
+                  on: { click: () => revokeAdminInvite(invite) },
+                },
+                'Revoke',
+              )
+            : h('span', { class: 'muted' }, '—'),
+        ),
+      ),
+    ),
+  );
+}
+
+function renderAdminSettings() {
+  const mode = state.admin.settings?.signupMode ?? state.admin.overview?.signupMode ?? 'open';
+  const select = $('admin-signup-mode');
+  if (select) select.value = mode;
+  const badge = $('admin-signup-current');
+  if (badge) {
+    badge.textContent = mode === 'invite' ? 'Invite only' : 'Open signup';
+    badge.className = `pill ${mode === 'invite' ? 'pill-warning' : 'pill-success'}`;
+  }
+}
+
+function renderAdminAudit() {
+  const collection = state.admin.audit;
+  const tbody = $('admin-audit-body');
+  setListCount('admin-audit-count', collection, collection.items.length);
+  $('admin-audit-meta').textContent =
+    collection.total !== null ? `${collection.total} event${collection.total === 1 ? '' : 's'}` : '';
+  renderPager(
+    'admin-audit-pager',
+    collection,
+    (page) => loadAdmin({ auditPage: page }),
+    (limit) => loadAdmin({ auditLimit: limit }),
+  );
+  if (collection.loading) {
+    tbody.replaceChildren(loadingRow(4, 'Loading admin activity…'));
+    return;
+  }
+  if (collection.items.length === 0) {
+    tbody.replaceChildren(emptyRow(4, 'No admin activity yet', 'Account, invite, and signup actions will appear here.'));
+    return;
+  }
+  tbody.replaceChildren(
+    ...collection.items.map((entry) => {
+      const target = entry.targetId ? `${entry.targetType ?? 'resource'} · ${shortId(entry.targetId)}` : '—';
+      const detailText = Object.keys(entry.detail ?? {}).length ? JSON.stringify(entry.detail) : null;
+      return h(
+        'tr',
+        {},
+        h('td', { class: 'nowrap' }, formatFull(entry.createdAt)),
+        h('td', {}, entry.actorEmail),
+        h('td', { class: 'nowrap' }, h('span', { class: 'mono small' }, entry.action)),
+        h(
+          'td',
+          {},
+          h('div', { class: 'cell-sub' }, target),
+          detailText ? h('div', { class: 'cell-sub mono' }, detailText.slice(0, 160)) : null,
+        ),
+      );
+    }),
+  );
+}
+
+function renderAdmin() {
+  renderAdminSummary();
+  renderAdminUsers();
+  renderAdminInvites();
+  renderAdminSettings();
+  renderAdminAudit();
+}
+
+async function loadAdmin({
+  usersPage = null,
+  usersLimit = null,
+  usersReset = false,
+  invitesPage = null,
+  invitesLimit = null,
+  invitesReset = false,
+  auditPage = null,
+  auditLimit = null,
+  auditReset = false,
+} = {}) {
+  const admin = state.admin;
+  if (usersLimit !== null) {
+    admin.users.limit = usersLimit;
+    admin.users.page = 1;
+  } else if (usersReset) {
+    admin.users.page = 1;
+  } else if (usersPage !== null) {
+    admin.users.page = usersPage;
+  }
+  if (invitesLimit !== null) {
+    admin.invites.limit = invitesLimit;
+    admin.invites.page = 1;
+  } else if (invitesReset) {
+    admin.invites.page = 1;
+  } else if (invitesPage !== null) {
+    admin.invites.page = invitesPage;
+  }
+  if (auditLimit !== null) {
+    admin.audit.limit = auditLimit;
+    admin.audit.page = 1;
+  } else if (auditReset) {
+    admin.audit.page = 1;
+  } else if (auditPage !== null) {
+    admin.audit.page = auditPage;
+  }
+  for (const collection of [admin.users, admin.invites, admin.audit]) collection.loading = true;
+  renderAdmin();
+  try {
+    const userParams = new URLSearchParams({
+      limit: String(admin.users.limit),
+      page: String(admin.users.page),
+    });
+    const q = $('admin-users-q')?.value.trim() ?? '';
+    const status = $('admin-users-status')?.value ?? '';
+    const role = $('admin-users-role')?.value ?? '';
+    if (q) userParams.set('q', q);
+    if (status) userParams.set('status', status);
+    if (role) userParams.set('role', role);
+    const [overviewRes, settingsRes, usersRes, invitesRes, auditRes] = await Promise.all([
+      api('/v1/admin/overview'),
+      api('/v1/admin/settings'),
+      api(`/v1/admin/users?${userParams.toString()}`),
+      api(`/v1/admin/invites?limit=${admin.invites.limit}&page=${admin.invites.page}`),
+      api(`/v1/admin/audit?limit=${admin.audit.limit}&page=${admin.audit.page}`),
+    ]);
+    admin.overview = overviewRes.data;
+    admin.settings = settingsRes.data;
+    admin.users.items = usersRes.data;
+    admin.users.page = usersRes.pagination?.page ?? admin.users.page;
+    admin.users.totalPages = usersRes.pagination?.totalPages ?? 1;
+    admin.users.total = usersRes.pagination?.total ?? null;
+    admin.users.limit = usersRes.pagination?.limit ?? admin.users.limit;
+    admin.invites.items = invitesRes.data;
+    admin.invites.page = invitesRes.pagination?.page ?? admin.invites.page;
+    admin.invites.totalPages = invitesRes.pagination?.totalPages ?? 1;
+    admin.invites.total = invitesRes.pagination?.total ?? null;
+    admin.invites.limit = invitesRes.pagination?.limit ?? admin.invites.limit;
+    admin.audit.items = auditRes.data;
+    admin.audit.page = auditRes.pagination?.page ?? admin.audit.page;
+    admin.audit.totalPages = auditRes.pagination?.totalPages ?? 1;
+    admin.audit.total = auditRes.pagination?.total ?? null;
+    admin.audit.limit = auditRes.pagination?.limit ?? admin.audit.limit;
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 403) {
+      state.user = { ...(state.user ?? {}), role: 'user' };
+      renderAccountButton();
+      toast('Super admin access required', 'error');
+      showTab('overview');
+      return;
+    }
+    toast(formatApiError(err), 'error');
+  } finally {
+    for (const collection of [admin.users, admin.invites, admin.audit]) collection.loading = false;
+  }
+  renderAdmin();
+}
+
+async function toggleAdminUserDisabled(user) {
+  const disabling = user.status !== 'disabled';
+  const message = disabling
+    ? `Disable ${user.email}? This revokes all sessions, API tokens, and OAuth grants immediately.`
+    : `Enable ${user.email}? They can sign in again and create new credentials.`;
+  if (!window.confirm(message)) return;
+  try {
+    await api(`/v1/admin/users/${encodeURIComponent(user.id)}`, {
+      method: 'PATCH',
+      body: { disabled: disabling },
+    });
+    toast(disabling ? 'Account disabled and credentials revoked' : 'Account enabled');
+    await loadAdmin();
+  } catch (err) {
+    toast(formatApiError(err), 'error');
+  }
+}
+
+async function toggleAdminUserRole(user) {
+  const promoting = user.role !== 'super_admin';
+  const message = promoting
+    ? `Promote ${user.email} to super admin? They will be able to manage accounts, invites, and signup settings.`
+    : `Demote ${user.email} to a regular user? They will lose admin access immediately.`;
+  if (!window.confirm(message)) return;
+  try {
+    await api(`/v1/admin/users/${encodeURIComponent(user.id)}`, {
+      method: 'PATCH',
+      body: { role: promoting ? 'super_admin' : 'user' },
+    });
+    toast(promoting ? 'Super admin promoted' : 'Super admin demoted');
+    await loadAdmin();
+  } catch (err) {
+    toast(formatApiError(err), 'error');
+  }
+}
+
+async function revokeAdminInvite(invite) {
+  if (!window.confirm(`Revoke invite "${invite.label || invite.tokenPrefix}"?`)) return;
+  try {
+    await api(`/v1/admin/invites/${encodeURIComponent(invite.id)}`, { method: 'DELETE' });
+    toast('Invite revoked');
+    await loadAdmin();
+  } catch (err) {
+    toast(formatApiError(err), 'error');
+  }
+}
+
+function openInviteDialog() {
+  $('invite-error').hidden = true;
+  $('invite-created').hidden = true;
+  $('invite-created').textContent = '';
+  $('invite-created-actions').hidden = true;
+  $('invite-label').value = '';
+  $('invite-email').value = '';
+  $('invite-max-uses').value = '1';
+  $('invite-expires-days').value = '7';
+  lastInviteUrl = '';
+  $('invite-dialog').showModal();
+  $('invite-label').focus();
+}
+
+async function submitInvite(event) {
+  event.preventDefault();
+  const errorBox = $('invite-error');
+  errorBox.hidden = true;
+  if (!event.currentTarget.reportValidity()) return;
+  const label = $('invite-label').value.trim();
+  const email = $('invite-email').value.trim();
+  const maxUses = Number($('invite-max-uses').value);
+  const expiresInDays = Number($('invite-expires-days').value);
+  const body = {
+    maxUses,
+    expiresInDays,
+    ...(label ? { label } : {}),
+    ...(email ? { email } : {}),
+  };
+  try {
+    const result = await api('/v1/admin/invites', { method: 'POST', body });
+    lastInviteUrl = result.data.inviteUrl;
+    const box = $('invite-created');
+    box.hidden = false;
+    box.textContent = `Copy this invite link now — it will not be shown again:\n${lastInviteUrl}`;
+    $('invite-created-actions').hidden = false;
+    $('invite-label').value = '';
+    $('invite-email').value = '';
+    $('invite-max-uses').value = '1';
+    $('invite-expires-days').value = '7';
+    toast('Invite link created');
+    await loadAdmin();
+  } catch (err) {
+    errorBox.textContent = formatApiError(err);
+    errorBox.hidden = false;
+  }
+}
+
+async function copyInviteUrl() {
+  if (!lastInviteUrl) return;
+  try {
+    await navigator.clipboard.writeText(lastInviteUrl);
+    toast('Invite link copied');
+  } catch {
+    toast('Could not copy invite link', 'error');
+  }
+}
+
+async function submitAdminSignupMode(event) {
+  event.preventDefault();
+  const errorBox = $('admin-signup-error');
+  errorBox.hidden = true;
+  try {
+    const result = await api('/v1/admin/settings', {
+      method: 'PATCH',
+      body: { signupMode: $('admin-signup-mode').value },
+    });
+    state.admin.settings = result.data;
+    toast(result.data.signupMode === 'invite' ? 'Signup is now invite-only' : 'Signup is now open');
+    await loadAdmin();
+  } catch (err) {
+    errorBox.textContent = formatApiError(err);
+    errorBox.hidden = false;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Settings
 // ---------------------------------------------------------------------------
 
@@ -4206,6 +4658,28 @@ function wireEvents() {
   $('fx-form').addEventListener('submit', submitFx);
   $('token-form').addEventListener('submit', submitToken);
   $('logout-btn').addEventListener('click', logout);
+
+  $('admin-refresh').addEventListener('click', () => loadAdmin());
+  $('admin-users-filters').addEventListener('submit', (event) => {
+    event.preventDefault();
+    loadAdmin({ usersReset: true });
+  });
+  $('admin-users-clear').addEventListener('click', () => {
+    $('admin-users-q').value = '';
+    $('admin-users-status').value = '';
+    $('admin-users-role').value = '';
+    loadAdmin({ usersReset: true });
+  });
+  for (const id of ['admin-users-status', 'admin-users-role']) {
+    $(id).addEventListener('change', () => loadAdmin({ usersReset: true }));
+  }
+  $('admin-invite-create').addEventListener('click', openInviteDialog);
+  $('invite-form').addEventListener('submit', submitInvite);
+  $('invite-copy').addEventListener('click', copyInviteUrl);
+  $('invite-dialog').addEventListener('close', () => {
+    $('invite-error').hidden = true;
+  });
+  $('admin-signup-form').addEventListener('submit', submitAdminSignupMode);
 
   $('error-dismiss').addEventListener('click', hideError);
 

@@ -45,6 +45,7 @@ export function createMetaRoutes(_deps: AppDependencies = {}): Hono<AppContext> 
         user: {
           id: user.id,
           baseCurrency: user.baseCurrency,
+          role: user.role,
         },
         capabilities: {
           auth: true,
@@ -64,6 +65,7 @@ export function createMetaRoutes(_deps: AppDependencies = {}): Hono<AppContext> 
           mcp: true,
           scopedTokens: true,
           oauth: true,
+          superAdmin: user.role === 'super_admin',
         },
         ai: {
           decisionModel: env.AI_MODEL_DECISION?.trim() || '@cf/cloudflare/clef-2',

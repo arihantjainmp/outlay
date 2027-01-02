@@ -1,12 +1,21 @@
 import type { TokenScope } from './agent';
 import type { TransactionType } from './types';
 
+export const USER_ROLES = ['user', 'super_admin'] as const;
+export type UserRole = (typeof USER_ROLES)[number];
+
+export function isUserRole(value: unknown): value is UserRole {
+  return typeof value === 'string' && (USER_ROLES as readonly string[]).includes(value);
+}
+
 export interface UserRecord {
   id: string;
   email: string;
   passwordHash: string;
   displayName: string | null;
   baseCurrency: string;
+  role: UserRole;
+  disabledAt: number | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -16,6 +25,7 @@ export interface PublicUser {
   email: string;
   displayName: string | null;
   baseCurrency: string;
+  role: UserRole;
   createdAt: string;
   updatedAt: string;
 }

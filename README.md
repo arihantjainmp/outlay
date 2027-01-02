@@ -4,7 +4,7 @@ Outlay is an open-source, API-first personal expense tracker on Cloudflare Worke
 
 - **Runtime**: Cloudflare Workers (TypeScript, [Hono](https://hono.dev))
 - **Storage**: Cloudflare D1 (SQLite) with versioned migrations
-- **Auth**: email/password accounts (PBKDF2-SHA256), HttpOnly session cookies, Bearer session tokens, and scoped revocable API tokens
+- **Auth**: email/password accounts (PBKDF2-SHA256), HttpOnly session cookies, Bearer session tokens, scoped revocable API tokens, and super-admin account management with invite links
 - **AI**: Workers AI System One models — [Clef-2](https://developers.cloudflare.com/workers-ai/models/clef-2/) for decision and classification, [Clairic](https://developers.cloudflare.com/workers-ai/models/clairic/) for extraction — plus a deterministic OTP guard and validation
 - **AI agents**: first-class remote MCP server at `/mcp` (Streamable HTTP, stateless), scoped API tokens, discovery via `/v1/meta` and `/llms.txt`, and agent audit log
 - **Dashboard**: zero-build static assets served by the same Worker at `/`
@@ -43,17 +43,17 @@ Each user's data is isolated by `user_id`. Transactions come from three sources:
 src/
   index.ts                 Worker entrypoint (fetch + scheduled recurring cron)
   app.ts                   Hono middleware, auth, routing, error envelope
-  routes/                  auth, oauth, categories, budgets, fx, recurring, reports, transactions, messages, overview
+  routes/                  auth, admin, oauth, categories, budgets, fx, recurring, reports, transactions, messages, overview
   services/                processor, reports, recurring, message-detail
   pipeline/                modular SMS stages (decision.ts, classification.ts, extraction.ts) + prompts/system-one/stage-runner
   ai/                      AiProvider interface + Workers AI implementation
   domain/                  money, dates, validation, OTP guard, auth crypto, tracker types
-  db/                      D1 repositories (users, categories, budgets, fx, recurring, transactions, messages, runs)
+  db/                      D1 repositories (users, admin, categories, budgets, fx, recurring, transactions, messages, runs)
   http/                    errors, validation, auth helpers, pagination, serializers
-migrations/0001_initial.sql
+migrations/               Versioned D1 schema migrations (0001–0005)
 public/                    Static dashboard (index.html, login.html, signup.html, app.js, auth.js, styles.css, _headers, llms.txt, fonts/, shortcuts/)
-scripts/                   Reproducible signed iPhone Shortcut builder
-test/                      Domain, OTP, pipeline, API, tracker, overview, worker tests
+scripts/                   Signed iPhone Shortcut builder and initial super-admin grant CLI
+test/                      Domain, OTP, pipeline, API, tracker, overview, agent, oauth, admin, worker tests
 ```
 
 ## Dashboard
@@ -68,6 +68,7 @@ Open `http://127.0.0.1:8787/` after starting the Worker. Unauthenticated visits 
 - **Reports**: month navigator (previous/next, calendar month/year picker with data-month indicators, This month), KPI cards with month-over-month comparison, spending vs budget trend (3/6/12 months), budget performance bars with unbudgeted spend, category and merchant breakdowns, daily spending calendar heatmap, budget alerts, unconverted foreign-currency notice.
 - **Recurring**: templates, Run due, Run now, Pause/Resume, Delete; daily cron also materializes due occurrences.
 - **Agents**: create/revoke scoped API tokens, connected-agent overview with usage/status, MCP endpoint and handshake/tool test, OAuth 2.1 discovery/test, and Agent activity audit log.
+- **Admin** (super admins only): account search/filter/pagination, enable/disable accounts with credential revocation, promote/demote super admins, create/revoke expiring invite links, signup mode toggle, and admin activity audit log.
 - **Settings**: profile/display name, base currency, manual FX rates, sign out.
 - **Help**: REST API quickstart with a copyable curl example, base/MCP URLs, endpoint overview, token guidance, and a signed iPhone Shortcut download.
 - **Command palette** (`⌘K` / `Ctrl K`): global search across pages, actions, transactions, messages, and categories with keyboard navigation, plus a topbar search trigger.
@@ -110,6 +111,17 @@ Add these repository secrets under **Settings → Secrets and variables → Acti
 The workflow uses the `production` GitHub environment and the D1 database ID committed in `wrangler.jsonc` for `outlay-db`. Never commit `CLOUDFLARE_API_TOKEN`; store it only as a GitHub secret.
 
 Authentication is per-user (email/password). `API_KEY` remains optional as a legacy single-owner credential mapped to a local owner account; users should create revocable API tokens on the **Agents** page for scripts, Shortcuts, Tasker, and MCP agents.
+
+### Super admin bootstrap
+
+Existing accounts are regular users by default. Grant the first super admin explicitly after applying migrations:
+
+```bash
+pnpm admin:grant you@example.com          # remote D1
+pnpm admin:grant you@example.com --local  # local D1
+```
+
+The command does not auto-promote on signup. Super admins can promote or demote other accounts in **Admin**, disable accounts (revoking sessions, API/OAuth tokens, and grants immediately), manage invite links, and switch signup between open and invite-only. A super admin remains a normal user for their own financial data and cannot read other users' transactions or messages.
 
 ### Configuration
 
@@ -180,7 +192,7 @@ Token scopes:
 | `read` | GET endpoints, MCP read tools, resources, prompts |
 | `write` | POST/PATCH/PUT operations and MCP write tools |
 | `delete` | DELETE endpoints and destructive MCP tools |
-| `admin` | Super-scope: profile update and API token management |
+| `admin` | Super-scope: profile update, API token management, and admin APIs (super-admin accounts only) |
 
 Default new token scopes are `read` + `write`. REST scope failures return `403 insufficient_scope` with `{ requiredScope, grantedScopes }`.
 
@@ -201,7 +213,7 @@ The MCP server exposes curated task-level tools (`get_overview`, `search`, `list
 
 Every MCP call and scoped-token write is recorded in `agent_audit_logs`. View connected agents in **Agents** (`GET /v1/agent/connections`) and recent activity in the **Agent activity** panel on the same page (`GET /v1/agent/activity`). The Agents page can also run a live MCP handshake/tools/resources/prompts test and check OAuth discovery endpoints. Sensitive SMS bodies, notes, and raw payloads are not stored in audit details.
 
-**Authentication**: all `/v1/*` routes except `/v1/auth/register`, `/v1/auth/login`, and `/v1/auth/logout` require one of:
+**Authentication**: all `/v1/*` routes except `/v1/auth/config`, `/v1/auth/register`, `/v1/auth/login`, and `/v1/auth/logout` require one of:
 - `Authorization: Bearer <session-token>` (from login/register)
 - `Authorization: Bearer <api-token>` (created via `/v1/auth/tokens`)
 - `outlay_session` HttpOnly cookie (dashboard)
@@ -211,14 +223,31 @@ Every MCP call and scoped-token write is recorded in `agent_audit_logs`. View co
 
 | Route | Purpose |
 | --- | --- |
-| `POST /v1/auth/register` | `{ email, password (8+), displayName?, baseCurrency? }` → user + session token (`outlay_s_...`) + cookie; seeds default categories; `baseCurrency` defaults to `INR` |
+| `GET /v1/auth/config` | Public `{ signupMode: "open" | "invite" }` |
+| `POST /v1/auth/register` | `{ email, password (8+), displayName?, baseCurrency?, inviteToken? }` → user + session token (`outlay_s_...`) + cookie; seeds default categories; `baseCurrency` defaults to `INR`; invite required when signup mode is invite |
 | `POST /v1/auth/login` | `{ email, password }` → session token + cookie |
 | `POST /v1/auth/logout` | Revoke current session and clear cookie |
-| `GET /v1/auth/me` | Current user (`id`, `email`, `displayName`, `baseCurrency`) |
+| `GET /v1/auth/me` | Current user (`id`, `email`, `displayName`, `baseCurrency`, `role`) |
 | `PATCH /v1/auth/me` | Update `displayName` and/or `baseCurrency` (ISO 4217) |
 | `GET /v1/auth/tokens` | List API tokens (prefix, name, scopes, createdAt, lastUsedAt; raw token never shown), paginated |
 | `POST /v1/auth/tokens` | `{ name, scopes? }` → raw `outlay_...` token shown once; scopes default to `["read","write"]` |
 | `DELETE /v1/auth/tokens/:id` | Revoke token |
+
+### Admin (super_admin role only)
+
+Super-admin session or super-admin API token with the `admin` scope. OAuth/MCP tokens cannot access admin routes.
+
+| Route | Purpose |
+| --- | --- |
+| `GET /v1/admin/overview` | Account/status/role/invite totals and signup mode |
+| `GET /v1/admin/users` | Search (`q`), filter (`status=active|disabled`, `role=user|super_admin`), paginated |
+| `GET /v1/admin/users/:id` | Account metadata and aggregate counts (no financial data) |
+| `PATCH /v1/admin/users/:id` | `{ disabled?: boolean, role?: "user"|"super_admin" }`; self-modification blocked; disabling revokes all credentials; last active super admin guarded |
+| `GET /v1/admin/invites` | List invites with status (`active`, `used`, `expired`, `revoked`), paginated |
+| `POST /v1/admin/invites` | `{ label?, email?, maxUses? (1–100), expiresInDays? (1–90) }` → invite metadata + raw `inviteUrl`/`token` shown once |
+| `DELETE /v1/admin/invites/:id` | Revoke invite |
+| `GET /v1/admin/settings` / `PATCH /v1/admin/settings` | Read/update `{ signupMode: "open"|"invite" }` |
+| `GET /v1/admin/audit` | Paginated admin action history |
 
 ### Categories
 
@@ -376,7 +405,10 @@ node scripts/build-shortcut.mjs https://your-worker.workers.dev --mode people-wh
 
 | Table | Purpose |
 | --- | --- |
-| `users` | Email, PBKDF2 password hash, display name, base currency |
+| `users` | Email, PBKDF2 password hash, display name, base currency, role (`user`/`super_admin`), disabled timestamp |
+| `signup_invites` | Hashed invite tokens, email lock, label, max uses/uses, expiry/revocation, creator |
+| `system_settings` | Runtime settings such as `signup_mode` |
+| `admin_audit_logs` | Admin action audit trail (actor snapshot, action, target, detail) |
 | `sessions` | Hashed session tokens, expiry, last seen |
 | `api_tokens` | User API tokens (hashed, prefix, scopes, last used; OAuth access tokens use nullable OAuth columns) |
 | `oauth_clients` | Dynamic OAuth clients (redirect URIs, auth method, hashed secret) |
@@ -399,7 +431,7 @@ pnpm typecheck
 pnpm test
 ```
 
-Test files: `domain`, `otp-guard`, `pipeline`, `api`, `tracker` (auth/multi-user isolation, categories, manual CRUD/search, budgets/overrides/FX/reports/alerts, recurring, SMS category classification), `overview`, `agent` (scoped tokens, MCP tools/resources/prompts, audit), `oauth` (discovery, DCR, PKCE consent, token rotation/reuse, revocation, scopes), `worker`.
+Test files: `domain`, `otp-guard`, `pipeline`, `api`, `tracker` (auth/multi-user isolation, categories, manual CRUD/search, budgets/overrides/FX/reports/alerts, recurring, SMS category classification), `overview`, `agent` (scoped tokens, MCP tools/resources/prompts, audit), `oauth` (discovery, DCR, PKCE consent, token rotation/reuse, revocation, scopes), `admin` (access control, disable/revoke, role guards, invites, signup modes, audit), `worker`.
 
 ## Contributing
 

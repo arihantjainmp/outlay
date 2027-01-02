@@ -1,9 +1,11 @@
 import { parseTokenScopes, serializeTokenScopes, type TokenScope } from '../domain/agent';
 import {
   DEFAULT_CATEGORIES,
+  isUserRole,
   type ApiTokenRecord,
   type CategoryRecord,
   type UserRecord,
+  type UserRole,
 } from '../domain/tracker';
 
 const LEGACY_USER_ID = 'legacy-owner';
@@ -15,6 +17,8 @@ interface UserRow {
   password_hash: string;
   display_name: string | null;
   base_currency: string;
+  role: UserRole;
+  disabled_at: number | null;
   created_at: number;
   updated_at: number;
 }
@@ -47,6 +51,8 @@ export function mapUserRow(row: UserRow): UserRecord {
     passwordHash: row.password_hash,
     displayName: row.display_name,
     baseCurrency: row.base_currency,
+    role: isUserRole(row.role) ? row.role : 'user',
+    disabledAt: row.disabled_at ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -211,7 +217,7 @@ export async function findSessionUser(
     .prepare(
       `SELECT u.* FROM sessions s
        JOIN users u ON u.id = s.user_id
-       WHERE s.token_hash = ? AND s.expires_at > ?`,
+       WHERE s.token_hash = ? AND s.expires_at > ? AND u.disabled_at IS NULL`,
     )
     .bind(tokenHash, now)
     .first<UserRow>();
@@ -279,7 +285,7 @@ export async function findApiTokenAuth(
       `SELECT u.*, t.id AS token_id, t.name AS token_name, t.scopes AS token_scopes
        FROM api_tokens t
        JOIN users u ON u.id = t.user_id
-       WHERE t.token_hash = ? AND (t.expires_at IS NULL OR t.expires_at > ?)`,
+       WHERE t.token_hash = ? AND (t.expires_at IS NULL OR t.expires_at > ?) AND u.disabled_at IS NULL`,
     )
     .bind(tokenHash, now)
     .first<UserRow & { token_id: string; token_name: string; token_scopes: string }>();
@@ -302,6 +308,29 @@ export async function listApiTokens(db: D1Database, userId: string): Promise<Api
     .bind(userId)
     .all<ApiTokenRow>();
   return (results ?? []).map(mapApiTokenRow);
+}
+
+/**
+ * Revokes every credential for a user: sessions, API/OAuth access tokens,
+ * OAuth grants and refresh tokens, and pending OAuth authorization records.
+ * Existing audit-log rows are retained; their token reference is nulled by FK.
+ */
+export async function revokeUserCredentials(db: D1Database, userId: string, now: number): Promise<void> {
+  await db.batch([
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(userId),
+    db.prepare('DELETE FROM api_tokens WHERE user_id = ?').bind(userId),
+    db
+      .prepare('UPDATE oauth_grants SET revoked_at = COALESCE(revoked_at, ?) WHERE user_id = ?')
+      .bind(now, userId),
+    db
+      .prepare(
+        `UPDATE oauth_refresh_tokens SET revoked_at = COALESCE(revoked_at, ?)
+         WHERE grant_id IN (SELECT id FROM oauth_grants WHERE user_id = ?)`,
+      )
+      .bind(now, userId),
+    db.prepare('DELETE FROM oauth_authorization_requests WHERE user_id = ?').bind(userId),
+    db.prepare('DELETE FROM oauth_authorization_codes WHERE user_id = ?').bind(userId),
+  ]);
 }
 
 export async function deleteApiToken(

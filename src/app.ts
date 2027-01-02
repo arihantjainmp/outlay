@@ -5,6 +5,7 @@ import type { AppDependencies } from './deps';
 import { authenticateRequest, enforceApiScope } from './http/auth';
 import { ApiError, errorBody } from './http/errors';
 import type { AppContext } from './http/types';
+import { createAdminRoutes } from './routes/admin';
 import { createAgentRoutes } from './routes/agent';
 import { createAuthRoutes } from './routes/auth';
 import { createBudgetRoutes } from './routes/budgets';
@@ -68,7 +69,8 @@ export function createApp(deps: AppDependencies = {}): Hono<AppContext> {
     if (
       path === '/v1/auth/register' ||
       path === '/v1/auth/login' ||
-      path === '/v1/auth/logout'
+      path === '/v1/auth/logout' ||
+      path === '/v1/auth/config'
     ) {
       return next();
     }
@@ -123,6 +125,7 @@ export function createApp(deps: AppDependencies = {}): Hono<AppContext> {
   app.route('/oauth', createOAuthRoutes(deps));
 
   app.route('/v1/auth', createAuthRoutes(deps));
+  app.route('/v1/admin', createAdminRoutes(deps));
   app.route('/v1/categories', createCategoryRoutes(deps));
   app.route('/v1/budgets', createBudgetRoutes(deps));
   app.route('/v1/fx-rates', createFxRoutes(deps));

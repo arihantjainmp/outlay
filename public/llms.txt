@@ -29,9 +29,16 @@ Token scopes:
 - `read` — read tools, resources, prompts, and GET requests.
 - `write` — create/update operations (transactions, categories, budgets, FX, recurring, SMS ingest/reprocess).
 - `delete` — destructive deletes.
-- `admin` — super-scope, including profile update and token management.
+- `admin` — super-scope, including profile update, token management, and `/v1/admin/*` (super-admin accounts only; admin APIs also require `role: super_admin`).
 
-Default token scopes are `read` and `write`. MCP `tools/list` only returns tools allowed by the token scopes.
+Default token scopes are `read` and `write`. MCP `tools/list` only returns tools allowed by the token scopes. OAuth/MCP tokens cannot use admin APIs.
+
+### Signup and super-admin management
+
+- `GET /v1/auth/config` returns `{ signupMode: "open" | "invite" }`.
+- `POST /v1/auth/register` accepts optional `inviteToken`; it is required when signup mode is invite. Invite links are created/revoked by super admins and can be email-locked, expiring, and limited by uses.
+- Super admins are normal users with `role = "super_admin"`; they can manage account status/roles, invite links, signup mode, and view the admin audit log through `/v1/admin/*`. They cannot read other users' transactions or messages.
+- Disabling an account revokes its sessions, API/OAuth tokens, OAuth grants, and refresh tokens immediately.
 
 ### MCP endpoint
 
@@ -104,6 +111,8 @@ All tool responses are JSON text. Errors use `isError: true` with the REST error
 - Discovery: `/v1/meta`
 - Health: `/healthz`
 - Auth: `/v1/auth/register`, `/v1/auth/login`, `/v1/auth/me`, `/v1/auth/tokens`
+- Signup config: `GET /v1/auth/config`
+- Admin (requires `super_admin` + `admin` scope): `/v1/admin/overview`, `/v1/admin/users`, `/v1/admin/users/{id}`, `/v1/admin/invites`, `/v1/admin/invites/{id}`, `/v1/admin/settings`, `/v1/admin/audit`
 - OAuth 2.1 discovery: `/.well-known/oauth-protected-resource/mcp`, `/.well-known/oauth-authorization-server`; endpoints `/oauth/register`, `/oauth/authorize`, `/oauth/token`, `/oauth/revoke`
 - SMS ingestion: `POST /v1/messages` (optional `?sync=true`), `GET /v1/messages`, `DELETE /v1/messages/{id}` (also removes linked transaction and runs), `POST /v1/messages/{id}/reprocess`; accepts optional `location` as a label string or `{ latitude, longitude, altitude?, name?, street?, city?, state?, postalCode?, country?, label? }` (latitude/longitude accept numbers or numeric strings)
 - Transactions: `/v1/transactions` with filters/pagination and `Idempotency-Key`

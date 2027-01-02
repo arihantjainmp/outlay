@@ -465,12 +465,13 @@ export async function findOAuthRefreshToken(
 ): Promise<OAuthRefreshTokenRecord | null> {
   const row = await db
     .prepare(
-      `SELECT r.*, g.id AS g_id, g.user_id AS g_user_id, g.client_id AS g_client_id,
+       `SELECT r.*, g.id AS g_id, g.user_id AS g_user_id, g.client_id AS g_client_id,
               g.scopes AS g_scopes, g.resource AS g_resource, g.created_at AS g_created_at,
               g.revoked_at AS g_revoked_at
        FROM oauth_refresh_tokens r
        JOIN oauth_grants g ON g.id = r.grant_id
-       WHERE r.token_hash = ?`,
+       JOIN users u ON u.id = g.user_id
+       WHERE r.token_hash = ? AND u.disabled_at IS NULL`,
     )
     .bind(tokenHash)
     .first<OAuthRefreshTokenRow>();

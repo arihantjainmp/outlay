@@ -120,6 +120,7 @@ export const openApiDocument = {
     { name: 'Overview' },
     { name: 'Agent' },
     { name: 'MCP' },
+    { name: 'Admin' },
   ],
   security: bearerAuth,
   paths: {
@@ -146,6 +147,22 @@ export const openApiDocument = {
         responses: { '200': ok(dataEnvelope(ref('Meta'))), '401': errorResponses['401'] },
       },
     },
+    '/v1/auth/config': {
+      get: {
+        tags: ['Auth'],
+        summary: 'Public signup configuration',
+        security: publicSecurity,
+        responses: {
+          '200': ok(
+            dataEnvelope({
+              type: 'object',
+              required: ['signupMode'],
+              properties: { signupMode: { type: 'string', enum: ['open', 'invite'] } },
+            }),
+          ),
+        },
+      },
+    },
     '/v1/auth/register': {
       post: {
         tags: ['Auth'],
@@ -163,6 +180,7 @@ export const openApiDocument = {
                   password: { type: 'string', minLength: 8, maxLength: 200 },
                   displayName: { type: 'string', maxLength: 120 },
                   baseCurrency: { type: 'string', pattern: '^[A-Za-z]{3}$', default: 'INR' },
+                  inviteToken: { type: 'string', description: 'Required when signup mode is invite or when following an invite link' },
                 },
               },
             },
@@ -174,6 +192,7 @@ export const openApiDocument = {
             headers: { 'Set-Cookie': { schema: string(), description: 'HttpOnly session cookie' } },
           },
           '400': errorResponses['400'],
+          '403': errorResponse('Signup invite required'),
           '409': errorResponses['409'],
         },
       },
@@ -199,6 +218,7 @@ export const openApiDocument = {
           '200': ok(dataEnvelope(ref('AuthSession'))),
           '400': errorResponses['400'],
           '401': errorResponse('Invalid credentials'),
+          '403': errorResponse('Account disabled'),
         },
       },
     },
@@ -286,6 +306,181 @@ export const openApiDocument = {
         summary: 'Revoke an API token',
         parameters: [idParam()],
         responses: { '200': ok(dataEnvelope(ref('Deleted'))), '404': errorResponses['404'] },
+      },
+    },
+    '/v1/admin/overview': {
+      get: {
+        tags: ['Admin'],
+        summary: 'Account and invite totals for super admins',
+        responses: { '200': ok(dataEnvelope({ type: 'object' })), '403': errorResponses['403'] },
+      },
+    },
+    '/v1/admin/users': {
+      get: {
+        tags: ['Admin'],
+        summary: 'List accounts with search, status, and role filters',
+        parameters: [
+          { name: 'q', in: 'query', required: false, schema: string(), description: 'Search email or display name' },
+          { name: 'status', in: 'query', required: false, schema: { type: 'string', enum: ['active', 'disabled'] } },
+          { name: 'role', in: 'query', required: false, schema: { type: 'string', enum: ['user', 'super_admin'] } },
+          ...pageLimitParams,
+        ],
+        responses: {
+          '200': ok({
+            type: 'object',
+            required: ['data', 'pagination'],
+            properties: { data: { type: 'array', items: ref('AdminUser') }, pagination: ref('Pagination') },
+          }),
+          '403': errorResponses['403'],
+        },
+      },
+    },
+    '/v1/admin/users/{id}': {
+      get: {
+        tags: ['Admin'],
+        summary: 'Get account metadata and aggregate counts',
+        parameters: [idParam()],
+        responses: {
+          '200': ok(dataEnvelope(ref('AdminUser'))),
+          '403': errorResponses['403'],
+          '404': errorResponses['404'],
+        },
+      },
+      patch: {
+        tags: ['Admin'],
+        summary: 'Enable/disable or promote/demote an account',
+        parameters: [idParam()],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  disabled: { type: 'boolean' },
+                  role: { type: 'string', enum: ['user', 'super_admin'] },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': ok(dataEnvelope(ref('AdminUser'))),
+          '400': errorResponses['400'],
+          '403': errorResponses['403'],
+          '404': errorResponses['404'],
+          '409': errorResponse('Cannot modify self or last active super admin'),
+        },
+      },
+    },
+    '/v1/admin/invites': {
+      get: {
+        tags: ['Admin'],
+        summary: 'List signup invites (never raw tokens), paginated',
+        parameters: [...pageLimitParams],
+        responses: {
+          '200': ok({
+            type: 'object',
+            required: ['data', 'pagination'],
+            properties: { data: { type: 'array', items: ref('SignupInvite') }, pagination: ref('Pagination') },
+          }),
+          '403': errorResponses['403'],
+        },
+      },
+      post: {
+        tags: ['Admin'],
+        summary: 'Create a signup invite; raw token and URL returned once',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  label: { type: 'string' },
+                  email: string('email'),
+                  maxUses: { type: 'integer', minimum: 1, maximum: 100, default: 1 },
+                  expiresInDays: { type: 'integer', minimum: 1, maximum: 90, default: 7 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '201': created(dataEnvelope(ref('SignupInvite'))),
+          '400': errorResponses['400'],
+          '403': errorResponses['403'],
+        },
+      },
+    },
+    '/v1/admin/invites/{id}': {
+      delete: {
+        tags: ['Admin'],
+        summary: 'Revoke a signup invite',
+        parameters: [idParam()],
+        responses: {
+          '200': ok(dataEnvelope(ref('SignupInvite'))),
+          '403': errorResponses['403'],
+          '404': errorResponses['404'],
+        },
+      },
+    },
+    '/v1/admin/settings': {
+      get: {
+        tags: ['Admin'],
+        summary: 'Get signup settings',
+        responses: {
+          '200': ok(
+            dataEnvelope({
+              type: 'object',
+              required: ['signupMode'],
+              properties: { signupMode: { type: 'string', enum: ['open', 'invite'] } },
+            }),
+          ),
+          '403': errorResponses['403'],
+        },
+      },
+      patch: {
+        tags: ['Admin'],
+        summary: 'Update signup mode',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['signupMode'],
+                properties: { signupMode: { type: 'string', enum: ['open', 'invite'] } },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': ok(
+            dataEnvelope({
+              type: 'object',
+              required: ['signupMode'],
+              properties: { signupMode: { type: 'string', enum: ['open', 'invite'] } },
+            }),
+          ),
+          '400': errorResponses['400'],
+          '403': errorResponses['403'],
+        },
+      },
+    },
+    '/v1/admin/audit': {
+      get: {
+        tags: ['Admin'],
+        summary: 'List admin audit entries, paginated',
+        parameters: [...pageLimitParams],
+        responses: {
+          '200': ok({
+            type: 'object',
+            required: ['data', 'pagination'],
+            properties: { data: { type: 'array', items: ref('AdminAudit') }, pagination: ref('Pagination') },
+          }),
+          '403': errorResponses['403'],
+        },
       },
     },
     '/v1/categories': {
@@ -1077,14 +1272,72 @@ export const openApiDocument = {
       },
       User: {
         type: 'object',
-        required: ['id', 'email', 'baseCurrency', 'createdAt', 'updatedAt'],
+        required: ['id', 'email', 'baseCurrency', 'role', 'createdAt', 'updatedAt'],
         properties: {
           id: string(),
           email: string('email'),
           displayName: nullableString(),
           baseCurrency: string(),
+          role: { type: 'string', enum: ['user', 'super_admin'] },
           createdAt: string('date-time'),
           updatedAt: string('date-time'),
+        },
+      },
+      AdminUser: {
+        type: 'object',
+        required: ['id', 'email', 'role', 'status', 'counts'],
+        properties: {
+          id: string(),
+          email: string('email'),
+          displayName: nullableString(),
+          baseCurrency: string(),
+          role: { type: 'string', enum: ['user', 'super_admin'] },
+          disabledAt: nullableString('date-time'),
+          status: { type: 'string', enum: ['active', 'disabled'] },
+          createdAt: string('date-time'),
+          updatedAt: string('date-time'),
+          lastSeenAt: nullableString('date-time'),
+          counts: {
+            type: 'object',
+            properties: {
+              messages: integer,
+              transactions: integer,
+              activeTokens: integer,
+            },
+          },
+        },
+      },
+      SignupInvite: {
+        type: 'object',
+        required: ['id', 'status', 'maxUses', 'uses', 'expiresAt'],
+        properties: {
+          id: string(),
+          tokenPrefix: string(),
+          email: nullableString('email'),
+          label: nullableString(),
+          maxUses: integer,
+          uses: integer,
+          status: { type: 'string', enum: ['active', 'used', 'expired', 'revoked'] },
+          expiresAt: string('date-time'),
+          revokedAt: nullableString('date-time'),
+          lastUsedAt: nullableString('date-time'),
+          createdByEmail: nullableString('email'),
+          createdAt: string('date-time'),
+          token: string(),
+          inviteUrl: string(),
+        },
+      },
+      AdminAudit: {
+        type: 'object',
+        required: ['id', 'actorEmail', 'action', 'createdAt'],
+        properties: {
+          id: string(),
+          actorEmail: string('email'),
+          action: string(),
+          targetType: nullableString(),
+          targetId: nullableString(),
+          detail: { type: 'object' },
+          createdAt: string('date-time'),
         },
       },
       AuthSession: {

@@ -12,6 +12,7 @@ function safeNext(raw) {
 }
 
 const next = safeNext(params.get('next'));
+const inviteToken = page === 'signup' ? (params.get('invite')?.trim() ?? '') : '';
 
 function withNext(path) {
   return next === '/' ? path : `${path}?next=${encodeURIComponent(next)}`;
@@ -75,6 +76,22 @@ async function api(path, options = {}) {
 if (params.get('logged_out') === '1') showNotice('You have been signed out.', 'info');
 if (params.get('reason') === 'session') showNotice('Your session expired. Sign in again.', 'warning');
 
+async function loadAuthConfig() {
+  if (page !== 'signup') return;
+  if (inviteToken) showNotice('You are signing up with an invite link.', 'info');
+  try {
+    const payload = await api('/v1/auth/config');
+    const signupMode = payload?.data?.signupMode ?? 'open';
+    if (signupMode === 'invite' && !inviteToken) {
+      showNotice('Signup is invite-only. Ask an administrator for an invite link.', 'warning');
+      submitButton.disabled = true;
+      submitButton.textContent = 'Invite required';
+    }
+  } catch {
+    // Keep the open signup form usable if the config endpoint is unreachable.
+  }
+}
+
 async function redirectIfSignedIn() {
   try {
     await api('/v1/auth/me');
@@ -106,6 +123,7 @@ async function submit(event) {
       password,
       ...(displayName ? { displayName } : {}),
       ...(baseCurrency ? { baseCurrency } : {}),
+      ...(inviteToken ? { inviteToken } : {}),
     };
   } else {
     body = { email, password };
@@ -129,4 +147,5 @@ async function submit(event) {
 }
 
 form.addEventListener('submit', submit);
+loadAuthConfig();
 redirectIfSignedIn();

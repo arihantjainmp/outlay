@@ -17,6 +17,7 @@ import {
   type OAuthClientRecord,
 } from '../db/oauth';
 import type { AppDependencies } from '../deps';
+import { findUserById } from '../db/users';
 import { generateToken, hashToken, tokenPrefix } from '../domain/auth';
 import {
   OAUTH_ACCESS_TOKEN_TTL_MS,
@@ -657,6 +658,10 @@ export function createOAuthRoutes(deps: AppDependencies = {}): Hono<AppContext> 
         const challenge = await pkceChallengeS256(verifier);
         if (!constantTimeStringEqual(challenge, code.codeChallenge)) {
           return oauthError(c, 400, 'invalid_grant', 'PKCE verification failed');
+        }
+        const codeUser = await findUserById(c.env.DB, code.userId);
+        if (!codeUser || codeUser.disabledAt !== null) {
+          return oauthError(c, 400, 'invalid_grant', 'Account is disabled');
         }
         let scopes = code.scopes;
         if (params.scope !== undefined) {

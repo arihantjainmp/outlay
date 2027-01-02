@@ -1,6 +1,11 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import {
+  consumeSignupInvite,
+  findSignupInviteByTokenHash,
+  getSignupMode,
+} from '../db/admin';
+import {
   createApiToken,
   createSession,
   createUser,
@@ -52,6 +57,7 @@ const registerSchema = z.strictObject({
     .max(3)
     .transform((value) => value.toUpperCase())
     .optional(),
+  inviteToken: z.string().trim().min(1).max(200).optional(),
 });
 
 const loginSchema = z.strictObject({
@@ -82,6 +88,7 @@ export function serializeUser(user: UserRecord): PublicUser {
     email: user.email,
     displayName: user.displayName,
     baseCurrency: user.baseCurrency,
+    role: user.role,
     createdAt: new Date(user.createdAt).toISOString(),
     updatedAt: new Date(user.updatedAt).toISOString(),
   };
@@ -118,10 +125,40 @@ export function createAuthRoutes(deps: AppDependencies = {}): Hono<AppContext> {
   const clock = () => (deps.now ? deps.now() : Date.now());
   const id = () => (deps.generateId ? deps.generateId() : crypto.randomUUID());
 
+  /** GET /v1/auth/config — public signup configuration. */
+  routes.get('/config', async (c) => {
+    const signupMode = await getSignupMode(c.env.DB);
+    return c.json({ data: { signupMode } });
+  });
+
   /** POST /v1/auth/register — create an account and start a session. */
   routes.post('/register', async (c) => {
     const input = validateInput(registerSchema, await readJsonBody(c));
     const db = c.env.DB;
+    const now = clock();
+    const signupMode = await getSignupMode(db);
+    const inviteToken = input.inviteToken;
+    let inviteTokenHash: string | null = null;
+    if (signupMode === 'invite' || inviteToken) {
+      if (!inviteToken) {
+        throw new ApiError(
+          403,
+          'signup_invite_required',
+          'Signup is invite-only. Ask an administrator for an invite link.',
+        );
+      }
+      inviteTokenHash = await hashToken(inviteToken);
+      const invite = await findSignupInviteByTokenHash(db, inviteTokenHash);
+      const valid =
+        invite !== null &&
+        invite.revokedAt === null &&
+        invite.expiresAt > now &&
+        invite.uses < invite.maxUses &&
+        (invite.email === null || invite.email === input.email);
+      if (!valid) {
+        throw new ApiError(400, 'invite_invalid', 'Invite link is invalid, expired, revoked, or already used');
+      }
+    }
     const existing = await findUserByEmail(db, input.email);
     if (existing) {
       throw new ApiError(409, 'email_exists', 'An account with this email already exists');
@@ -134,8 +171,13 @@ export function createAuthRoutes(deps: AppDependencies = {}): Hono<AppContext> {
       }
       baseCurrency = normalized;
     }
-    const now = clock();
     const passwordHash = await hashPassword(input.password);
+    if (inviteTokenHash) {
+      const consumed = await consumeSignupInvite(db, inviteTokenHash, input.email, now);
+      if (!consumed) {
+        throw new ApiError(400, 'invite_invalid', 'Invite link is invalid, expired, revoked, or already used');
+      }
+    }
     let user: UserRecord;
     try {
       user = await createUser(db, {
@@ -162,6 +204,9 @@ export function createAuthRoutes(deps: AppDependencies = {}): Hono<AppContext> {
     const user = await findUserByEmail(db, input.email);
     if (!user || !(await verifyPassword(input.password, user.passwordHash))) {
       throw new ApiError(401, 'invalid_credentials', 'Invalid email or password');
+    }
+    if (user.disabledAt !== null) {
+      throw new ApiError(403, 'account_disabled', 'This account has been disabled');
     }
     const session = await issueSession(c, user, clock());
     return c.json({ data: { user: serializeUser(user), ...session } });
