@@ -3149,6 +3149,12 @@ button.monthly-card:hover {
   gap: 8px;
 }
 
+.admin-panel-note {
+  margin: 0;
+  padding: 14px 16px 0;
+  line-height: 1.5;
+}
+
 @media (max-width: 1080px) {
   .admin-grid {
     grid-template-columns: 1fr;
